@@ -27,35 +27,103 @@ struct NetworkExtras: Sendable {
         return active
     }
 
-    static func parse(_ csv: String) -> [Flow] {
-        var section = 0
+    struct Counter: Sendable {
+        let name: String
+        let down, up: UInt64
+    }
+
+    typealias Counters = [Int32: Counter]
+
+    static func counters(_ csv: String) -> Counters? {
+        var lines = csv.split(whereSeparator: \.isNewline).makeIterator()
+        guard lines.next()?.hasPrefix(",bytes_in,bytes_out") == true else { return nil }
+        var result: Counters = [:]
+        while let line = lines.next() {
+            let fields = line.split(separator: ",", omittingEmptySubsequences: false)
+            guard fields.count >= 3 else { continue }
+            let end = fields.last?.isEmpty == true ? fields.count - 1 : fields.count
+            guard end >= 3, let down = UInt64(fields[end-2]), let up = UInt64(fields[end-1]) else { continue }
+            let process = fields[..<(end-2)].joined(separator: ",")
+            guard let dot = process.lastIndex(of: "."),
+                  let pid = Int32(process[process.index(after: dot)...]) else { continue }
+            result[pid] = Counter(name: String(process[..<dot]), down: down, up: up)
+        }
+        return result
+    }
+
+    static func rates(from old: Counters, to new: Counters, elapsed: Double) -> [Flow] {
+        guard elapsed.isFinite, elapsed > 0 else { return [] }
         var rows: [Flow] = []
-        for line in csv.split(separator: "\n") {
-            if line.hasPrefix(",bytes_in,bytes_out") { section += 1; continue }
-            guard section == 2 else { continue }
-            let columns = line.split(separator: ",")
-            guard columns.count >= 3, let dot = columns[0].lastIndex(of: "."),
-                  let pid = Int32(columns[0][columns[0].index(after: dot)...]),
-                  let down = Double(columns[1]), let up = Double(columns[2]),
-                  down >= 0, up >= 0, down + up > 0 else { continue }
-            rows.append(Flow(id: pid, name: String(columns[0][..<dot]), down: down, up: up))
+        for (pid, current) in new {
+            guard let previous = old[pid], previous.name == current.name,
+                  current.down >= previous.down, current.up >= previous.up else { continue }
+            let down = Double(current.down - previous.down) / elapsed
+            let up = Double(current.up - previous.up) / elapsed
+            if down + up > 0 {
+                rows.append(Flow(id: pid, name: current.name, down: down, up: up))
+            }
         }
         return Array(rows.sorted { $0.down + $0.up > $1.down + $1.up }.prefix(5))
     }
 
-    // Only while the network inspector is visible. Keep output in memory,
-    // request aggregate process counters only, and never resolve remote names.
-    static func traffic() -> [Flow] {
+    // Exit immediately after one read. Waiting for a second sample inside
+    // nettop keeps it processing every flow update throughout the interval.
+    static func readCounters() -> Counters? {
         let command = Process()
         command.executableURL = URL(fileURLWithPath: "/usr/bin/nettop")
-        command.arguments = ["-P","-L","2","-s","1","-d","-n","-J","bytes_in,bytes_out"]
+        command.arguments = ["-P", "-L", "1", "-n", "-J", "bytes_in,bytes_out"]
         let pipe = Pipe()
         command.standardOutput = pipe
         command.standardError = FileHandle.nullDevice
-        do { try command.run() } catch { return [] }
+        do { try command.run() } catch { return nil }
         let bytes = pipe.fileHandleForReading.readDataToEndOfFile()
         command.waitUntilExit()
-        return parse(String(decoding: bytes, as: UTF8.self))
+        guard command.terminationStatus == 0 else { return nil }
+        return counters(String(decoding: bytes, as: UTF8.self))
+    }
+}
+
+/// Owned by the open dashboard. It never schedules work by itself. Switching
+/// back within a refresh interval can reuse both the rows and the baseline.
+actor NetworkProcessMeter {
+    private let read: @Sendable () -> NetworkExtras.Counters?
+    private var previous: (time: ContinuousClock.Instant, counters: NetworkExtras.Counters)?
+    private var recent: [NetworkExtras.Flow]?
+    private let interval: Duration = .seconds(3)
+
+    init(read: @escaping @Sendable () -> NetworkExtras.Counters? = { NetworkExtras.readCounters() }) {
+        self.read = read
+    }
+
+    func sample() async throws -> (rows: [NetworkExtras.Flow]?, next: ContinuousClock.Instant) {
+        try Task.checkCancellation()
+        if let previous, let recent, .now < previous.time + interval {
+            return (recent, previous.time + interval)
+        }
+        if previous.map({ ContinuousClock.now - $0.time > interval * 2 }) ?? true {
+            recent = nil
+            guard let first = read() else { return unavailable() }
+            previous = (.now, first)
+            try Task.checkCancellation()
+        }
+        if let previous, previous.time + .milliseconds(160) > .now {
+            try await Task.sleep(until: previous.time + .milliseconds(160), clock: .continuous)
+        }
+        try Task.checkCancellation()
+        guard let last = previous, let current = read() else { return unavailable() }
+        let now = ContinuousClock.now
+        let delta = (now - last.time).components
+        let seconds = Double(delta.seconds) + Double(delta.attoseconds) / 1e18
+        let result = NetworkExtras.rates(from: last.counters, to: current, elapsed: seconds)
+        previous = (now, current)
+        recent = result
+        return (result, now + interval)
+    }
+
+    private func unavailable() -> (rows: [NetworkExtras.Flow]?, next: ContinuousClock.Instant) {
+        previous = nil
+        recent = nil
+        return (nil, .now + interval)
     }
 }
 
@@ -64,6 +132,8 @@ struct NetworkInspector: View {
     let settings: SettingsStore
     @Environment(\.rendersOffscreen) private var preview
     @State private var tunnels: [String: Date] = [:]
+    let meter: NetworkProcessMeter
+    @State private var unavailable = false
     @State private var flows: [NetworkExtras.Flow]?
     private var format: MetricFormatter { .init(settings: settings.settings.general) }
 
@@ -131,7 +201,7 @@ struct NetworkInspector: View {
                             Text(format.networkRate(flow.down, compact: true)).frame(width: 60, alignment: .trailing)
                         }.font(.system(size: 11.5))
                     }
-                } else { Text("Measuring traffic…").foregroundStyle(.secondary) }
+                } else { Text(unavailable ? "Process counters unavailable" : "Measuring traffic…").foregroundStyle(.secondary) }
             }.insetTile()
             HStack {
                 ForEach(["com.apple.ActivityMonitor","com.apple.Terminal","com.apple.systempreferences","com.apple.Console"], id: \.self) { id in
@@ -148,10 +218,22 @@ struct NetworkInspector: View {
         .task {
             guard !preview else { return }
             while !Task.isCancelled {
-                tunnels = await Task.detached(priority: .utility) { NetworkExtras.connected() }.value
+                do {
+                    let sample = try await meter.sample()
+                    try Task.checkCancellation()
+                    flows = sample.rows
+                    unavailable = sample.rows == nil
+                    try await Task.sleep(until: sample.next, clock: .continuous)
+                } catch { return }
+            }
+        }
+        .task {
+            guard !preview else { return }
+            while !Task.isCancelled {
+                let active = await Task.detached(priority: .utility) { NetworkExtras.connected() }.value
                 guard !Task.isCancelled else { return }
-                flows = await Task.detached(priority: .utility) { NetworkExtras.traffic() }.value
-                try? await Task.sleep(for: .seconds(2))
+                tunnels = active
+                try? await Task.sleep(for: .seconds(3))
             }
         }
     }

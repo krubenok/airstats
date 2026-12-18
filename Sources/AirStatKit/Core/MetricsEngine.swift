@@ -83,7 +83,11 @@ public final class MetricsEngine {
             dayHistory = saved
             dayHistorySavedMinute = saved.newestMinute
         }
-        let core = SamplingCore { [weak self] snapshot in
+        let core = SamplingCore(onProcessPreview: { [weak self] result in
+            guard let self, self.core != nil, self.activity == .panel,
+                  self.currentRequiredSources.contains(.processes) else { return }
+            self.processPreview = result
+        }) { [weak self] snapshot in
             self?.ingest(snapshot)
         }
         self.core = core
@@ -113,6 +117,7 @@ public final class MetricsEngine {
         endObservingThermalState()
         core?.stop()
         core = nil
+        processPreview = nil
     }
 
     // MARK: UI state
@@ -227,6 +232,7 @@ public final class MetricsEngine {
     public func setOverviewVisible(_ visible: Bool) {
         guard overviewVisible != visible else { return }
         overviewVisible = visible
+        if visible { processPreview = nil }
         core?.setEnabledSources(currentRequiredSources)
     }
 
@@ -350,6 +356,7 @@ public final class MetricsEngine {
     // MARK: Ingest
 
     func ingest(_ new: SystemSnapshot) {
+        if new.processesSampled || !new.liveSources.contains(.processes) { processPreview = nil }
         snapshot = new
         lastUpdate = new.capturedAt
         record(new)
@@ -483,6 +490,8 @@ public final class MetricsEngine {
     public var disk: MetricState<DiskSnapshot> { snapshot.disk }
     public var power: MetricState<PowerSnapshot> { snapshot.power }
     public var thermal: MetricState<ThermalSnapshot> { snapshot.thermal }
-    public var processes: MetricState<ProcessSnapshot> { snapshot.processes }
+    // Observed separately so a first process list cannot invalidate the status item.
+    private var processPreview: MetricState<ProcessSnapshot>?
+    public var processes: MetricState<ProcessSnapshot> { processPreview ?? snapshot.processes }
     public var system: MetricState<SystemInfoSnapshot> { snapshot.system }
 }

@@ -176,7 +176,11 @@ public final class SamplingCore: @unchecked Sendable {
     /// Delivered on the main actor after every cycle that produced a change.
     private let onSnapshot: @Sendable @MainActor (SystemSnapshot) -> Void
 
-    public init(onSnapshot: @escaping @Sendable @MainActor (SystemSnapshot) -> Void) {
+    private let onProcessPreview: (@Sendable @MainActor (MetricState<ProcessSnapshot>) -> Void)?
+
+    public init(onProcessPreview: (@Sendable @MainActor (MetricState<ProcessSnapshot>) -> Void)? = nil,
+                onSnapshot: @escaping @Sendable @MainActor (SystemSnapshot) -> Void) {
+        self.onProcessPreview = onProcessPreview
         self.onSnapshot = onSnapshot
         self.cpuSlot = SourceSlot(CPUCollector())
         self.memorySlot = SourceSlot(MemoryCollector())
@@ -244,12 +248,27 @@ public final class SamplingCore: @unchecked Sendable {
     public func setEnabledSources(_ sources: Set<CollectorID>) {
         queue.async { [self] in
             guard sources != enabledSources else { return }
+            let processesOnly = enabledSources.symmetricDifference(sources) == [.processes]
             let removed = enabledSources.subtracting(sources)
             enabledSources = sources
             forEachSlot { slot in
                 if removed.contains(slot.identifier) { slot.suspend() }
             }
-            if isRunning { sampleLocked() }
+            guard isRunning else { return }
+            if processesOnly, activity == .panel, let onProcessPreview {
+                // Hovering must not add a point to the CPU/GPU/network graphs.
+                guard sources.contains(.processes) else { return }
+                let now = Monotonic.now
+                _ = processSlot.tick(now: now, activity: activity, isEnabled: true,
+                                     baseInterval: baseInterval, didWakeFromSleep: pendingWakeFlag)
+                let state = processSlot.state
+                DispatchQueue.main.async { onProcessPreview(state) }
+                if state.failure == .pending, processSlot.sampled(at: now) {
+                    scheduleProcessPreview(baseline: now)
+                }
+            } else {
+                sampleLocked()
+            }
         }
     }
 
@@ -370,6 +389,9 @@ public final class SamplingCore: @unchecked Sendable {
         // the day chart will have to explain.
         if activity >= .panel {
             run(processSlot)
+            if processSlot.sampled(at: now), processSlot.state.failure == .pending {
+                scheduleProcessPreview(baseline: now)
+            }
         } else if wantsPeakWitness() {
             run(processSlot)
         }
@@ -394,6 +416,24 @@ public final class SamplingCore: @unchecked Sendable {
 
         let callback = onSnapshot
         DispatchQueue.main.async { MainActor.assumeIsolated { callback(snapshot) } }
+    }
+
+    /// A new list starts with cumulative counters. Take its second reading
+    /// without forcing unrelated collectors, changing the timer or emitting
+    /// a duplicate sample into any graph. Suspending the slot clears its
+    /// timestamp, so a rapid exit and re-entry cannot reuse an old request.
+    private func scheduleProcessPreview(baseline: ContinuousClock.Instant) {
+        guard let onProcessPreview else { return }
+        queue.asyncAfter(deadline: .now() + .milliseconds(160)) { [weak self] in
+            guard let self, self.isRunning, self.activity == .panel,
+                  self.enabledSources.contains(.processes), self.processSlot.isLive,
+                  self.processSlot.sampled(at: baseline), !self.pendingWakeFlag else { return }
+            guard self.processSlot.tick(now: Monotonic.now, activity: .panel,
+                                        isEnabled: true, baseInterval: self.baseInterval,
+                                        didWakeFromSleep: false, force: true) else { return }
+            let state = self.processSlot.state
+            DispatchQueue.main.async { onProcessPreview(state) }
+        }
     }
 
     private func liveSources() -> Set<CollectorID> {

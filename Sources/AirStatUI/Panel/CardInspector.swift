@@ -43,6 +43,7 @@ struct TileMarker: NSViewRepresentable {
 final class CardInspector {
     private(set) var selected: DashboardCard?
     private var pinned = false
+    private let meter = NetworkProcessMeter()
     @ObservationIgnored private var delay: Task<Void, Never>?
     @ObservationIgnored private var window: NSPanel?
     @ObservationIgnored private weak var engine: MetricsEngine?
@@ -74,7 +75,9 @@ final class CardInspector {
         }
     }
 
-    func close() {
+    func close() { dismiss(keepingProcesses: false) }
+
+    private func dismiss(keepingProcesses: Bool) {
         delay?.cancel()
         pinned = false
         selected = nil
@@ -84,7 +87,7 @@ final class CardInspector {
             window.contentView = nil
         }
         window = nil
-        engine?.setOverviewVisible(true)
+        if !keepingProcesses { engine?.setOverviewVisible(true) }
         engine = nil
     }
 
@@ -100,11 +103,14 @@ final class CardInspector {
     func present(_ card: DashboardCard, parent: NSWindow, tile: CGRect,
                  engine: MetricsEngine, settings: SettingsStore) {
         let wasPinned = pinned
-        close()
+        // The two inspectors use the same counters. Preserve the live sample
+        // and any pending second read when moving directly between them.
+        let showsProcesses = card == .cpu || card == .memory
+        dismiss(keepingProcesses: showsProcesses && self.engine === engine)
         pinned = wasPinned
         selected = card
         self.engine = engine
-        engine.setOverviewVisible(![.cpu, .memory].contains(card))
+        engine.setOverviewVisible(!showsProcesses)
         let screen = (parent.screen?.visibleFrame ?? parent.frame).insetBy(dx: 4, dy: 4)
         let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
                             backing: .buffered, defer: false)
@@ -117,7 +123,7 @@ final class CardInspector {
         panel.level = parent.level
         panel.title = card.rawValue + " details"
         panel.appearance = parent.appearance
-        let root = CardDetail(card: card, engine: engine, settings: settings)
+        let root = CardDetail(card: card, engine: engine, settings: settings, meter: meter)
             .contentShape(Rectangle())
             .onHover { [weak self] inside in
                 if inside { self?.stay() } else { self?.leave() }
@@ -175,6 +181,7 @@ struct CardDetail: View {
     let engine: MetricsEngine
     let settings: SettingsStore
     var preview = false
+    var meter = NetworkProcessMeter()
     private let expanded: PanelLayoutState = {
         let state = PanelLayoutState()
         state.collapsedModulesOverride = []
@@ -190,7 +197,7 @@ struct CardDetail: View {
         VStack(alignment: .leading, spacing: 7) {
             switch card {
             case .network:
-                NetworkInspector(engine: engine, settings: settings)
+                NetworkInspector(engine: engine, settings: settings, meter: meter)
             case .sensors:
                 SensorInspector(engine: engine, settings: settings)
             case .clock:

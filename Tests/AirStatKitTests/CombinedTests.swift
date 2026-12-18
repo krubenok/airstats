@@ -37,12 +37,14 @@ struct CombinedTests {
 }
 
 extension CombinedTests {
-    @Test func networkDeltas() {
-        let lines = ",bytes_in,bytes_out,\nFinder.35,98765432,12345678,\n,bytes_in,bytes_out,\nFinder.35,0,23,\nApp.Helper.47,64,128,\nIdle.91,0,0,\n"
-        let flow = NetworkExtras.parse(lines)
+    @Test func networkDeltas() throws {
+        let header = ",bytes_in,bytes_out,\n"
+        let old = try #require(NetworkExtras.counters(header + "Finder.35,510,200,\nApp.Helper.47,120,0,\nIdle.91,0,0,\n"))
+        let new = try #require(NetworkExtras.counters(header + "Finder.35,510,430,\nApp.Helper.47,760,128,\nIdle.91,0,0,\n"))
+        let flow = NetworkExtras.rates(from: old, to: new, elapsed: 2)
         #expect(flow.map(\.name) == ["App.Helper", "Finder"])
-        #expect(flow.first?.up == 128)
-        #expect(flow.first?.down == 64)
+        #expect(flow.first?.up == 64)
+        #expect(flow.first?.down == 320)
     }
 
     @MainActor @Test func inspectorEdges() {
@@ -84,5 +86,68 @@ extension CombinedTests {
                 #expect(height > 40 && height < 1400)
             }
         }
+    }
+}
+
+extension CombinedTests {
+    @Test func networkCounterResetsAndNewPIDs() throws {
+        let header = ",bytes_in,bytes_out,\n"
+        let old = try #require(NetworkExtras.counters(header + "Old.2,10,12,\nReset.4,400,60,\nApp, Inc.6,300,50,\n"))
+        let new = try #require(NetworkExtras.counters(header + "New.2,200,800,\nReset.4,1,80,\nApp, Inc.6,400,70,\nFirst.7,500000,600000,\n"))
+        let flow = NetworkExtras.rates(from: old, to: new, elapsed: 0.2)
+        #expect(flow.map(\.name) == ["App, Inc"])
+        #expect(flow.first?.down == 500)
+        #expect(NetworkExtras.rates(from: old, to: new, elapsed: 0).isEmpty)
+        #expect(NetworkExtras.counters("unavailable") == nil)
+    }
+
+    private final class CounterSource: @unchecked Sendable {
+        let lock = NSLock()
+        private var reads = 0
+        var count: Int { lock.withLock { reads } }
+        func sample() -> NetworkExtras.Counters {
+            let n = lock.withLock { reads += 1; return reads }
+            return [42: .init(name: "Editor", down: UInt64(n * 200), up: 0)]
+        }
+    }
+
+    @Test func immediateRehoverReusesNetworkRead() async throws {
+        let source = CounterSource()
+        let meter = NetworkProcessMeter { source.sample() }
+        let first = try await meter.sample()
+        let next = try await meter.sample()
+        #expect(first.rows?.first?.name == "Editor")
+        #expect(next.next == first.next)
+        #expect(source.count == 2)
+    }
+
+    @Test func cancelledNetworkRead() async throws {
+        let source = CounterSource()
+        let meter = NetworkProcessMeter { source.sample() }
+        let task = Task { try await meter.sample() }
+        try await Task.sleep(for: .milliseconds(20))
+        task.cancel()
+        _ = try? await task.value
+        #expect(source.count <= 1)
+    }
+
+    @MainActor @Test func previewNeverPublishesAnExtraGraphPoint() async throws {
+        var snapshots = 0
+        var previews = 0
+        let core = SamplingCore(onProcessPreview: { state in
+            if state.value != nil { previews += 1 }
+        }) { _ in snapshots += 1 }
+        core.apply(.init(baseInterval: 30, enabledSources: [.system], publicIPLookupEnabled: false))
+        core.setActivity(.panel)
+        core.start()
+        defer { core.stop() }
+        core.setEnabledSources([.system, .processes])
+        core.setEnabledSources([.system])
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(previews == 0)
+        core.setEnabledSources([.system, .processes])
+        for _ in 0..<100 where previews == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(previews == 1)
+        #expect(snapshots == 1)
     }
 }

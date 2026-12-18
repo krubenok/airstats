@@ -130,3 +130,25 @@ different update cadence the analysis may reject the run.
 To repeat analysis on a local capture use `python3 -B Scripts/attribution.py ../gpu`.
 Only share the three derived CSVs. The trace, XML and timestamp logs stay
 private. A missing direct GPU interval does not exclude compositor work.
+
+## Process lists on hover
+
+CPU and memory share a process collector. On first use the app reads a
+baseline and schedules one more process read 160 ms later. It delivers
+those rows separately from the timed graphs. Closing the inspector
+invalidates the follow-up, while moving directly between CPU and memory
+keeps the same counters. The normal timer stays at the configured cadence.
+
+Network takes two short, numeric, per-process nettop readings for its first
+list. Subsequent readings reuse the preceding counters about every three
+seconds while the inspector is visible. Going back within three seconds
+can reuse the last rows. Rates use actual elapsed time. A new PID, changed
+name or decreasing counter needs a new baseline. Short first intervals
+may capture fewer active apps and can exaggerate short bursts.
+
+To time a cold list with the combined profile on a real Mac, run
+`AIRSTATS_TIME_HOVER=1 swift test --filter HoverTimingTests`. Run the test
+by itself so other tests are outside the CPU measurement. It prints
+elapsed time to first data, CPU time and row counts. CPU and memory share
+the same measurement. The network CPU column covers child process time.
+The 125 ms pointer dwell and window rendering are outside this test.
