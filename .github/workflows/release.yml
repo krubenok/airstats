@@ -4,7 +4,7 @@ on:
   push:
     branches: [combined]
   pull_request:
-    branches: [combined]
+    branches: [main, combined]
 
 permissions:
   contents: read
