@@ -47,6 +47,7 @@ final class AppCoordinator {
     // MARK: Lifecycle
 
     func start() {
+        statusItem.batchesDisplay = UserDefaults.standard.bool(forKey: "BatchMenuDisplay")
         statusItem.onPrimaryAction = { [weak self] in self?.togglePanel() }
         statusItem.onSecondaryAction = { [weak self] in self?.showContextMenu() }
         statusItem.onVisibilityChange = { [weak self] visible in
@@ -54,6 +55,7 @@ final class AppCoordinator {
         }
 
         panel.onVisibilityChange = { [weak self] visible in
+            self?.statusItem.panelOpen = visible
             self?.engine.setPanelVisible(visible)
         }
         panel.onRequestSettings = { [weak self] in self?.showSettings() }
@@ -162,6 +164,10 @@ final class AppCoordinator {
         let menu = NSMenu()
         menu.addItem(withTitle: "Settings…", action: #selector(menuShowSettings), keyEquivalent: ",")
             .target = self
+        let economy = menu.addItem(withTitle: "Refresh Bar Every 30s While Closed",
+                                   action: #selector(toggleBatching), keyEquivalent: "")
+        economy.target = self
+        economy.state = statusItem.batchesDisplay ? .on : .off
         let desktopWidgetItem = menu.addItem(withTitle: "Show Desktop Widget",
                                        action: #selector(menuToggleDesktopWidget), keyEquivalent: "")
         desktopWidgetItem.target = self
@@ -169,6 +175,11 @@ final class AppCoordinator {
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit AirStats", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         statusItem.presentMenu(menu)
+    }
+
+    @objc private func toggleBatching() {
+        statusItem.batchesDisplay.toggle()
+        UserDefaults.standard.set(statusItem.batchesDisplay, forKey: "BatchMenuDisplay")
     }
 
     @objc private func menuShowSettings() { showSettings() }

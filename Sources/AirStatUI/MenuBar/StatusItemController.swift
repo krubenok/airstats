@@ -58,6 +58,15 @@ public final class StatusItemController {
     private var activeItem: NSStatusItem?
     private var renderTask: Task<Void, Never>?
     private var lastReportedVisibility: Bool?
+    public var batchesDisplay = false {
+        didSet { lastPaint = nil; if !hosted.isEmpty { render() } }
+    }
+    public var panelOpen = false {
+        didSet { if panelOpen { lastPaint = nil; render() } }
+    }
+    private var lastPaint: ContinuousClock.Instant?
+    private var paintedRevision: UInt64?
+
 
     /// One status item and the view drawing into it. `readout` is the id of the single
     /// readout it draws, or nil for the combined item, which draws them all.
@@ -239,6 +248,17 @@ public final class StatusItemController {
         // takes effect on the same pass that redraws the numbers under it.
         syncLayout()
         guard !hosted.isEmpty else { return }
+        // Preserve every sample in the history. Only presentation is batched.
+        // Keep setup, unavailable readings and wake transitions responsive.
+        let now = ContinuousClock.now
+        let ready = engine.history[.cpuTotal].count >= 2 &&
+                    engine.history[.gpuUtilization].count >= 2 &&
+                    engine.network.value != nil && engine.cpu.value != nil &&
+                    engine.gpu.value != nil && !engine.isStale
+        if batchesDisplay, !panelOpen, ready, paintedRevision == settings.revision,
+           let lastPaint, now - lastPaint < .seconds(29) { return }
+        lastPaint = ready ? now : nil
+        paintedRevision = settings.revision
         let model = MenuBarRenderModel(snapshot: engine.snapshot,
                                        history: engine.history,
                                        settings: settings.settings,

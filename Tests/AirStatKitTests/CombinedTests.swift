@@ -15,6 +15,15 @@ struct CombinedTests {
                     == [.system, .cpu, .gpu, .network])
     }
 
+    @Test func fanRamp() {
+        // Two tachometer readings below the advertised minimum on an M3 Max.
+        for rpm in [0.0, 767.09, 1341.58, 1350.0] {
+            let fan = FanInfo(id: 0, name: "Left", currentRPM: rpm, minRPM: 1350, maxRPM: 5349)
+            #expect(fan.currentRPM == rpm)
+            #expect(fan.loadFraction == 0)
+        }
+    }
+
     @Test func compactStack() {
         let model = MenuBarRenderModel(snapshot: SnapshotFixtures.nominal,
                                        history: MetricHistory(), settings: .combined, isStale: false)

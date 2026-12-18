@@ -47,3 +47,13 @@ The report lists only processes with attributed activity. An absent process
 does not establish zero total GPU cost. WindowServer includes the whole
 desktop and its work cannot be assigned to a status item from these data.
 The 10% CPU and GPU goals are acceptance criteria, not performance guarantees.
+
+## Optional display batching
+
+Right-click the status item and select “Refresh Bar Every 30s While Closed”.
+The engine still records history at the selected interval. When the CPU,
+GPU and network are ready, the closed bar repaints at the first sample
+roughly 30 seconds after the last paint. The numbers can be stale between
+paints. Opening the panel immediately presents the latest readings and
+returns the bar to normal cadence. The option defaults to off. For a
+one-launch experiment, start a fresh instance with `-BatchMenuDisplay YES`.

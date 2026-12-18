@@ -172,15 +172,16 @@ struct CollectorContractTests {
         }
     }
 
-    @Test("a fan never reports a speed below its own stated minimum without being stopped")
+    @Test("fan readings are finite and the dial clamps during spin-up and spin-down")
     func fanReadingsAreCoherent() {
         let states = sample(ThermalCollector(), times: 2)
         guard let thermal = states.last?.value else { return }
         for fan in thermal.fans {
             #expect(fan.currentRPM >= 0)
-            if let minimum = fan.minRPM, fan.currentRPM > 0 {
-                #expect(fan.currentRPM >= minimum - 1,
-                        "fan \(fan.id) spinning at \(fan.currentRPM) below stated min \(minimum)")
+            #expect(fan.currentRPM.isFinite && fan.currentRPM < 60_000)
+            if let minimum = fan.minRPM, let maximum = fan.maxRPM {
+                #expect(maximum > minimum && minimum >= 0)
+                if fan.currentRPM < minimum { #expect(fan.loadFraction == 0) }
             }
             // The dial must never be driven outside 0...1, including when stopped.
             if let load = fan.loadFraction {

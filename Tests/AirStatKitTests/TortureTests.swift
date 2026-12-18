@@ -160,6 +160,34 @@ struct WindowTortureTests {
         #expect(controller.activeEventMonitorCount == 0)
     }
 
+    @Test("Combined opens a native glass dashboard and releases its input monitors")
+    func combinedPanel() async throws {
+        let s = store()
+        s.update { $0 = .combined }
+        let engine = MetricsEngine(settingsStore: s)
+        engine.loadFixture(snapshot: SnapshotFixtures.nominal,
+                           history: MetricHistory(capacity: 60, sampleInterval: 3))
+        let controller = PanelController(engine: engine, settings: s)
+        let original = Set(NSApp.windows.map(ObjectIdentifier.init))
+        controller.show(anchoredTo: nil, on: NSScreen.main)
+        defer { controller.hide() }
+        try await Task.sleep(for: .milliseconds(200))
+        let panel = try #require(NSApp.windows.first {
+            $0.isVisible && $0 is NSPanel && !original.contains(ObjectIdentifier($0))
+        })
+        #expect(panel.frame.width >= PanelSettings.width)
+        #expect(panel.frame.height >= 400)
+        if #available(macOS 26.0, *) {
+            func containsGlass(_ view: NSView) -> Bool {
+                view is NSGlassEffectView || view.subviews.contains(where: containsGlass)
+            }
+            let content = try #require(panel.contentView)
+            #expect(containsGlass(content))
+        }
+        controller.hide()
+        #expect(controller.activeEventMonitorCount == 0)
+    }
+
     @Test("a disclosure resizes once while keeping the panel's top edge anchored")
     func disclosureResizesFromTopEdge() async throws {
         let s = store()
@@ -167,8 +195,12 @@ struct WindowTortureTests {
         engine.loadFixture(snapshot: SnapshotFixtures.nominal,
                            history: MetricHistory(capacity: 60, sampleInterval: 1))
         let controller = PanelController(engine: engine, settings: s)
+        // A prior panel may still be visible during its fade-out.
+        let existing = Set(NSApp.windows.map(ObjectIdentifier.init))
         controller.show(anchoredTo: nil, on: NSScreen.main)
-        let window = try #require(NSApp.windows.first { $0.isVisible })
+        let window = try #require(NSApp.windows.first {
+            $0.isVisible && $0 is NSPanel && !existing.contains(ObjectIdentifier($0))
+        })
         let before = window.frame
 
         controller.toggleModule(.memory)
