@@ -40,11 +40,5 @@
 	<false/>
 	<key>SUEnableAutomaticChecks</key>
 	<false/>
-	<key>SUFeedURL</key>
-	<string>https://airstats.app/appcast.xml</string>
-	<key>SUPublicEDKey</key>
-	<string>Qhygt891m7jN7eTbSK4OKLjHwzU9HEOvRyJtSoib8kM=</string>
-	<key>SUScheduledCheckInterval</key>
-	<integer>604800</integer>
 </dict>
 </plist>
