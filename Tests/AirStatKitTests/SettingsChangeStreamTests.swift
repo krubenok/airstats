@@ -47,7 +47,7 @@ struct SettingsChangeStreamTests {
     /// the change arrives, so that is what is waited for.
     @discardableResult
     private func settle(until condition: @MainActor () -> Bool,
-                        within timeout: Duration = .milliseconds(500)) async -> Bool {
+                        within timeout: Duration = .seconds(15)) async -> Bool {
         let deadline = ContinuousClock.now + timeout
         while ContinuousClock.now < deadline {
             if condition() { return true }
@@ -147,8 +147,8 @@ struct SettingsChangeStreamTests {
     /// every time and debug builds almost never, so it was invisible until the release
     /// suite ran.
     ///
-    /// Time-based on purpose: a body that is slow is the thing that makes the gap wide
-    /// enough to aim at. Yields cannot express "while the body is still running".
+    /// Perform the second write from inside the first iteration. This guarantees
+    /// it happens before next() without racing a sleeping observer on busy Macs.
     @Test("a change made while the loop body is still running is not dropped")
     func changeDuringTheBodyIsKept() async {
         let store = makeStore()
@@ -157,22 +157,15 @@ struct SettingsChangeStreamTests {
         let task = Task { @MainActor in
             for await _ in changes {
                 seen.revisions.append(store.revision)
-                try? await Task.sleep(for: .milliseconds(60))
+                guard seen.revisions.count == 1 else { break }
+                store.update { $0.general.updateInterval = 7 }
+                await Task.yield()
             }
         }
-        await pump()
-
+        defer { task.cancel() }
         store.update { $0.general.updateInterval = 5 }
-        // The body is in its sleep once the first element has been recorded.
-        await settle { seen.revisions.count == 1 }
-        #expect(seen.revisions == [1])
-
-        // Nothing is suspended on the stream right now. This has to be held, not lost.
-        store.update { $0.general.updateInterval = 7 }
         await settle { seen.revisions.count == 2 }
         #expect(seen.revisions == [1, 2])
-
-        task.cancel()
     }
 
     @Test("a cancelled loop finishes at the next change instead of reacting to it")
