@@ -11,7 +11,7 @@
 	<key>CFBundleIconFile</key>
 	<string>AppIcon</string>
 	<key>CFBundleIdentifier</key>
-	<string>com.airstat.AirStats</string>
+	<string>dev.krubenok.AirStatsCombined</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
@@ -37,14 +37,8 @@
 	<key>NSSupportsSuddenTermination</key>
 	<false/>
 	<key>SUAutomaticallyUpdate</key>
-	<true/>
+	<false/>
 	<key>SUEnableAutomaticChecks</key>
-	<true/>
-	<key>SUFeedURL</key>
-	<string>https://airstats.app/appcast.xml</string>
-	<key>SUPublicEDKey</key>
-	<string>Qhygt891m7jN7eTbSK4OKLjHwzU9HEOvRyJtSoib8kM=</string>
-	<key>SUScheduledCheckInterval</key>
-	<integer>604800</integer>
+	<false/>
 </dict>
 </plist>

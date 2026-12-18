@@ -30,19 +30,19 @@ sysctl and CoreWLAN.
 
 ## Install
 
-Download it from [airstats.app](https://airstats.app), open the dmg and drag the app to
-Applications. The release includes both Intel (`x86_64`) and Apple silicon (`arm64`)
-builds in one app. It is signed and notarized, so it opens with no warning.
+This is the [combined edition](COMBINED.md). Download
+[AirStats.dmg](https://github.com/krubenok/airstats/releases/latest/download/AirStats.dmg)
+from [GitHub Releases](https://github.com/krubenok/airstats/releases), open the image
+and drag AirStats to Applications. The universal app includes Intel and Apple silicon.
+Updates for this edition are distributed through GitHub Releases. The upstream
+Homebrew cask and Sparkle feed serve a different build.
 
-Or with Homebrew:
+For verification and the automated signing process, see [Releasing](RELEASING.md).
 
-```sh
-brew install --cask airstats
-```
+## Configuration
 
-AirStats updates itself with [Sparkle](https://sparkle-project.org). It asks airstats.app
-once a week whether a newer version exists, and installs one only when you say so. Both of
-those can be turned off in General settings.
+Edit `~/.config/airstats/config.toml` or select a different TOML file under
+**Settings → About**. See [XDG paths, validation and mise integration](COMBINED.md#configuration).
 
 ## Build from source
 
@@ -51,9 +51,8 @@ macOS build environments may work, but have not been verified. The macOS 26 SDK 
 Liquid Glass; builds with an earlier SDK use AirStats' existing material and sheen fallback.
 
 ```sh
-Scripts/build.sh release
-cp -R .build/release/AirStats.app /Applications/
-open /Applications/AirStats.app
+app="$(Scripts/build.sh release | tail -n 1)"
+open "$app"
 ```
 
 `Scripts/build.sh` builds both architectures, wraps them in one universal `.app` bundle,
@@ -76,7 +75,7 @@ notarization ticket to the `.dmg`.
 | `Tests/AirStatKitTests` | Contract tests for the collectors, plus settings and formatting. |
 | `Scripts/build.sh` | Builds the binary and assembles the `.app`. |
 | `Scripts/release.sh` | Signs, notarizes and packages the `.dmg` that ships. |
-| `Scripts/appcast.py` | Writes a release into the appcast Sparkle reads. |
+| `Scripts/next-release-version.sh` | Calculates the next UTC release version from git tags. |
 | `Scripts/benchmark.py` | Samples the menu bar monitors on your Mac over one shared window. |
 
 `AirStatKit` never imports SwiftUI or AppKit, which is what lets the tests and the probe

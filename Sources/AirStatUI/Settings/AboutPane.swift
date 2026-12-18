@@ -6,10 +6,9 @@ import AirStatKit
 struct AboutPane: View {
     let settings: SettingsStore
     let engine: MetricsEngine?
-    /// Absent in the offscreen renderer, which has no running app to update.
-    var updater: SoftwareUpdater?
 
     @State private var transferResult: String?
+    @State private var configurationError: String?
     @State private var transferFailed = false
     @State private var isConfirmingFullReset = false
 
@@ -57,6 +56,29 @@ struct AboutPane: View {
             }
 
             Section {
+                Text(settings.settingsFileURL.path)
+                    .font(.system(.callout, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+                HStack {
+                    Button("Choose…") { chooseConfiguration() }
+                    Button("Reload") { load(settings.settingsFileURL, remember: false) }
+                    Button("Reveal") {
+                        NSWorkspace.shared.activateFileViewerSelecting([settings.settingsFileURL])
+                    }
+                    Spacer()
+                    Button("Use XDG Default") { load(ConfigurationFile.defaultURL(), remember: true) }
+                        .disabled(settings.settingsFileURL == ConfigurationFile.defaultURL())
+                }
+                if let diagnostic = settings.loadDiagnostic { SettingsCaution(diagnostic) }
+                if let configurationError { SettingsCaution(configurationError) }
+            } header: {
+                Text("TOML Configuration")
+            } footer: {
+                SettingsFootnote("Settings changes rewrite this file in standard format, removing comments. Reload after editing it externally.")
+            }
+
+            Section {
                 HStack(spacing: Design.Space.l) {
                     Button("Export…") { export() }
                         .accessibilityHint("Writes your settings to a JSON file")
@@ -71,15 +93,8 @@ struct AboutPane: View {
                         SettingsFootnote(transferResult)
                     }
                 }
-                LabeledContent("Location", value: settings.settingsFileURL.path)
-                    .font(.callout)
-                    .foregroundStyle(Design.Palette.secondaryText)
-                    .textSelection(.enabled)
-                Button("Show in Finder") {
-                    NSWorkspace.shared.activateFileViewerSelecting([settings.settingsFileURL])
-                }
             } header: {
-                Text("Settings File")
+                Text("JSON Transfer")
             }
 
             // One section's defaults are restored from the bar under that section's
@@ -99,10 +114,6 @@ struct AboutPane: View {
                     }
             } header: {
                 Text("Reset")
-            } footer: {
-                if let diagnostic = settings.loadDiagnostic {
-                    SettingsCaution(diagnostic)
-                }
             }
         }
         .settingsFormStyle()
@@ -130,6 +141,32 @@ struct AboutPane: View {
     }
 
     // MARK: Import / export
+
+    private func chooseConfiguration() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [UTType(filenameExtension: "toml") ?? .data]
+        panel.directoryURL = settings.settingsFileURL.deletingLastPathComponent()
+        panel.prompt = "Use Configuration"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        load(url, remember: true)
+    }
+
+    private func load(_ url: URL, remember: Bool) {
+        do {
+            try settings.useConfiguration(url)
+            if remember {
+                let selection = url == ConfigurationFile.defaultURL() ? nil : url.path
+                UserDefaults.standard.set(selection, forKey: ConfigurationFile.preference)
+            }
+            configurationError = nil
+            SettingsWindowController.applyProcessPreferences(settings.settings)
+            if let error = LoginItem.synchronize(enabled: settings.settings.general.launchAtLogin) {
+                configurationError = error.localizedDescription
+            }
+        } catch {
+            configurationError = error.localizedDescription
+        }
+    }
 
     private func export() {
         let panel = NSSavePanel()

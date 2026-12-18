@@ -14,7 +14,7 @@ enum RenderCLI {
         var outputDirectory = URL(fileURLWithPath: "render", isDirectory: true)
         var collectedMinutes: Int?
         var withoutHistory = false
-        var settings = AirStatKit.Settings()
+        var settings = AirStatKit.Settings.combined
 
         var index = 0
         while index < arguments.count {

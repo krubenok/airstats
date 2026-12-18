@@ -10,14 +10,17 @@ let package = Package(
         .library(name: "AirStatUI", targets: ["AirStatUI"]),
     ],
     dependencies: [
+        .package(url: "https://github.com/mattt/swift-toml.git", from: "2.0.0"),
         .package(url: "https://github.com/sparkle-project/Sparkle", from: "2.10.0"),
     ],
     targets: [
+        .target(name: "ClockProbe"),
         // Metric collection. Deliberately Swift 5 language mode: the collectors are
         // queue-confined by construction (see SamplingCore) rather than by the type
         // system, and the low-level Mach/IOKit code they wrap is not Sendable-clean.
         .target(
             name: "AirStatKit",
+            dependencies: [.product(name: "TOML", package: "swift-toml")],
             swiftSettings: [.swiftLanguageMode(.v5)],
             linkerSettings: [
                 .linkedFramework("IOKit"),
@@ -27,7 +30,7 @@ let package = Package(
         ),
         .target(
             name: "AirStatUI",
-            dependencies: ["AirStatKit", .product(name: "Sparkle", package: "Sparkle")],
+            dependencies: ["AirStatKit", "ClockProbe", .product(name: "Sparkle", package: "Sparkle")],
             resources: [.process("Resources")],
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),

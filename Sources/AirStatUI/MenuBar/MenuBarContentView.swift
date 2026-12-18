@@ -41,8 +41,8 @@ public final class MenuBarContentView: NSView {
     private enum Layout {
         /// Matches the leading/trailing inset AppKit gives a standard status item.
         static let horizontalInset = Design.MenuBar.horizontalInset
-        static let graphWidth = Design.MenuBar.graphWidth
-        static let graphHeight = Design.MenuBar.graphHeight
+        static let graphWidth: CGFloat = 40
+        static let graphHeight: CGFloat = 19
         /// One separator inside a readout — between an icon and its number, a graph and
         /// its number, a caption and what it captions. Four gaps in a deliberate ladder
         /// is what makes the grouping legible: 2 binds a glyph to its number, 4 binds
@@ -406,7 +406,33 @@ public final class MenuBarContentView: NSView {
 
     // MARK: Drawing
 
+    // Rasterize once at Retina scale. AppKit can reuse the same image across
+    // status item replicas without snapshotting a nested layer tree per display.
+    private var raster: CGContext?
+    func statusImage(width: CGFloat, highlighted: Bool) -> CGImage? {
+        let size = CGSize(width: width, height: 20)
+        if raster?.width != Int(width * 2) {
+            raster = CGContext(data: nil, width: Int(width * 2), height: 40, bitsPerComponent: 8,
+                               bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                               bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            raster?.scaleBy(x: 2, y: 2)
+            frame.size = size
+        }
+        guard let raster else { return nil }
+        raster.clear(bounds)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: raster, flipped: false)
+        drawReadouts(highlighted: highlighted)
+        NSGraphicsContext.restoreGraphicsState()
+        guard let bitmap = raster.makeImage() else { return nil }
+        return bitmap
+    }
+
     public override func draw(_ dirtyRect: NSRect) {
+        drawReadouts(highlighted: (superview as? NSStatusBarButton)?.isHighlighted == true)
+    }
+
+    private func drawReadouts(highlighted: Bool) {
         guard let model, let context = NSGraphicsContext.current?.cgContext else { return }
         guard !placements.isEmpty else { return }
 
@@ -420,7 +446,7 @@ public final class MenuBarContentView: NSView {
         // Resolved once for the pass. Every item shares this palette unless it is
         // unavailable or threshold-coloured, so the common draw allocates no colours at
         // all — and this runs for the life of the session.
-        let palette = Palette(tint: foregroundColor, isStale: model.isStale)
+        let palette = Palette(tint: highlighted ? .selectedMenuItemTextColor : .labelColor, isStale: model.isStale)
 
         context.saveGState()
         context.textMatrix = .identity
@@ -428,21 +454,6 @@ public final class MenuBarContentView: NSView {
             draw(placement, palette: palette, scale: scale, context: context)
         }
         context.restoreGState()
-    }
-
-    /// The menu bar inverts its content when the item is highlighted or when the bar
-    /// itself is in the opposite appearance from the app. `labelColor` resolved against
-    /// the button's effective appearance handles every case, including a dark wallpaper
-    /// behind a light system appearance.
-    private var foregroundColor: NSColor {
-        if let button = enclosingStatusButton, button.isHighlighted {
-            return .selectedMenuItemTextColor
-        }
-        return .labelColor
-    }
-
-    private var enclosingStatusButton: NSStatusBarButton? {
-        superview as? NSStatusBarButton
     }
 
     private func draw(_ placement: Placement, palette: Palette,
@@ -985,6 +996,40 @@ public final class MenuBarContentView: NSView {
     /// text is not: a shape still reads at half height, six-point type does not.
     private func drawGraphs(_ item: MenuBarItemRender, in box: CGRect, color: NSColor,
                             scale: CGFloat, context: CGContext) {
+        if item.style == .graph && item.secondary == nil {
+            let outline = CGPath(roundedRect: box.insetBy(dx: 0.5, dy: 0.5), cornerWidth: 2.5, cornerHeight: 2.5, transform: nil)
+            context.saveGState()
+            context.setStrokeColor(NSColor.labelColor.withAlphaComponent(0.52).cgColor)
+            context.setLineWidth(1 / scale)
+            context.addPath(outline)
+            context.strokePath()
+            let inner = box.insetBy(dx: 2, dy: 2)
+            let step = 2 / scale
+            let samples = item.primary.series
+            let efficiency = item.primary.efficiency
+            let count = min(samples.count, Int(inner.width / step))
+            var totals: [CGRect] = []
+            var base: [CGRect] = []
+            totals.reserveCapacity(count)
+            base.reserveCapacity(min(count, efficiency.count))
+            for i in 0..<count {
+                let h = (CGFloat(samples[samples.count - 1 - i]) * inner.height * scale).rounded() / scale
+                let x = inner.maxX - CGFloat(i+1) * step
+                totals.append(CGRect(x: x, y: inner.minY, width: step, height: h))
+                if i < efficiency.count {
+                    let e = min(h, CGFloat(efficiency[efficiency.count-1-i]) * inner.height)
+                    base.append(CGRect(x: x, y: inner.minY, width: step, height: (e * scale).rounded() / scale))
+                }
+            }
+            context.setFillColor(color.cgColor)
+            context.fill(totals)
+            if !base.isEmpty {
+                context.setFillColor(NSColor.systemBlue.cgColor)
+                context.fill(base)
+            }
+            context.restoreGState()
+            return
+        }
         guard let secondary = item.secondary else {
             drawGraph(item.primary.series, in: box, color: color, scale: scale, context: context)
             return

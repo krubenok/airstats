@@ -172,36 +172,9 @@ merge_framework_architectures() {
 merge_framework_architectures \
   "$APP/Contents/Frameworks/Sparkle.framework" "$OTHER_SPARKLE"
 
-# Headers and module maps are for compiling against Sparkle, and nothing compiles
-# against the copy inside the app.
-for part in Headers PrivateHeaders Modules; do
-  rm -rf "$APP/Contents/Frameworks/Sparkle.framework/$part" \
-    "$APP/Contents/Frameworks/Sparkle.framework/Versions/B/$part"
-done
-
-# Sparkle writes "1.2 is now available—you have 1.1", and nothing else this app puts on
-# screen uses an em dash. Only the English values are rewritten: the keys are what the
-# framework looks strings up by, so changing one loses the translation entirely, and the
-# other languages are somebody else's prose. Patched here rather than upstream because
-# Scripts/release.sh signs the framework after this runs, so the signature covers it.
-python3 - "$APP/Contents/Frameworks/Sparkle.framework/Versions/B/Resources/Base.lproj/Sparkle.strings" <<'PY'
-import plistlib, sys
-
-path = sys.argv[1]
-with open(path, 'rb') as handle:
-    strings = plistlib.load(handle)
-
-patched = {key: value.replace('available—you have', 'available, you have')
-           for key, value in strings.items()}
-if patched != strings:
-    with open(path, 'wb') as handle:
-        plistlib.dump(patched, handle, fmt=plistlib.FMT_BINARY)
-PY
-
-# Ad-hoc signature. Without any signature macOS refuses some window-server
-# privileges a status item needs.
-codesign --force --sign - --timestamp=none "$APP" >/dev/null 2>&1 || {
-  echo "warning: codesign failed; the app may still run" >&2
-}
+# Keep the vendor framework intact. Rewriting its strings invalidates
+# the nested signature even when the outer bundle passes verification.
+codesign --force --sign - --timestamp=none "$APP"
+codesign --verify --deep --strict "$APP"
 
 echo "$APP"

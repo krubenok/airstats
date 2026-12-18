@@ -17,8 +17,6 @@ final class AppCoordinator {
     private let settingsWindow: SettingsWindowController
     private let thresholdMonitor: ThresholdMonitor
     private let hotKeys: GlobalHotKeyCenter
-    private let updater: SoftwareUpdater
-    private let updateAnnouncer: UpdateAnnouncer
 
     private var observers: [any NSObjectProtocol] = []
     /// Where the panel is currently hung. Kept here because with one status item per
@@ -29,18 +27,15 @@ final class AppCoordinator {
     init() {
         let store = SettingsStore()
         let engine = MetricsEngine(settingsStore: store)
-        let updater = SoftwareUpdater()
         let authority = NotificationAuthority()
         self.settingsStore = store
         self.engine = engine
-        self.updater = updater
         self.statusItem = StatusItemController(engine: engine, settings: store)
-        self.panel = PanelController(engine: engine, settings: store, updates: updater)
+        self.panel = PanelController(engine: engine, settings: store)
         self.desktopWidget = DesktopWidgetController(engine: engine, settings: store)
         self.settingsWindow = SettingsWindowController(engine: engine, settings: store,
-                                                      updater: updater, authority: authority)
+                                                      authority: authority)
         self.thresholdMonitor = ThresholdMonitor(engine: engine, settings: store, authority: authority)
-        self.updateAnnouncer = UpdateAnnouncer(updates: updater, authority: authority)
         self.hotKeys = GlobalHotKeyCenter(settings: store)
     }
 
@@ -79,14 +74,11 @@ final class AppCoordinator {
             }
         }
 
+        SettingsWindowController.applyProcessPreferences(settingsStore.settings)
         statusItem.install()
         engine.start()
         thresholdMonitor.start()
         hotKeys.start()
-        // Sparkle schedules its own checks from here, once a week, and shows its window
-        // only when it finds something.
-        updater.start()
-        updateAnnouncer.start()
         desktopWidget.syncWithSettings()
 
         registerSystemObservers()
@@ -107,7 +99,6 @@ final class AppCoordinator {
             NotificationCenter.default.removeObserver(observer)
         }
         observers.removeAll()
-        updateAnnouncer.stop()
         hotKeys.stop()
         thresholdMonitor.stop()
         engine.stop()

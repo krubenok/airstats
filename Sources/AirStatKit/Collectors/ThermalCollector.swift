@@ -218,9 +218,9 @@ public final class ThermalCollector: MetricSource {
             // 73 °C sustained, so 0 is the normal idle reading and must be reported as the
             // real measurement it is.
             //
-            // `minRPM` is the slowest speed the fan turns at *while spinning*, so a
-            // stopped fan legitimately sits below it. `FanInfo.loadFraction` already
-            // clamps to 0...1, so the dial reads empty rather than running backwards.
+            // A tachometer can also report a positive speed below the nominal
+            // minimum during transitions. Preserve the reading. FanInfo clamps
+            // only the dial position.
             fanInfo.append(FanInfo(id: fan.id, name: "Fan \(fan.id + 1)", currentRPM: rpm,
                                    minRPM: fan.minRPM, maxRPM: fan.maxRPM))
         }

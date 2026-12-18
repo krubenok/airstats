@@ -14,6 +14,37 @@ enum DiagnosticsCLI {
         guard let command = arguments.first else { return false }
 
         switch command {
+        case "--config", "--check-config", "--export-config", "--config-path":
+            do {
+                let expectsFile = command == "--config" || command == "--check-config"
+                guard arguments.count == (expectsFile ? 2 : 1), !expectsFile || !arguments[1].isEmpty else {
+                    throw SettingsTOML.Invalid("Invalid arguments. See AirStats --help.")
+                }
+                if expectsFile {
+                    let path = (arguments[1] as NSString).expandingTildeInPath
+                    let url = URL(fileURLWithPath: path)
+                    _ = try ConfigurationFile.read(url)
+                    if command == "--config" { return false }
+                    print("Valid AirStats configuration at \(url.path)")
+                } else if command == "--config-path" {
+                    print(ConfigurationFile.location().path)
+                } else {
+                    let url = ConfigurationFile.location()
+                    let settings: Settings
+                    if url == ConfigurationFile.defaultURL(), !FileManager.default.fileExists(atPath: url.path) {
+                        let legacy = SettingsStore.defaultDirectory.appendingPathComponent("settings.json")
+                        settings = FileManager.default.fileExists(atPath: legacy.path)
+                            ? try JSONDecoder().decode(Settings.self, from: Data(contentsOf: legacy)) : .combined
+                    } else {
+                        settings = try ConfigurationFile.read(url).1
+                    }
+                    FileHandle.standardOutput.write(try SettingsTOML.encode(settings))
+                }
+                return true
+            } catch {
+                FileHandle.standardError.write(Data("AirStats: \(error.localizedDescription)\n".utf8))
+                exit(2)
+            }
         case "--probe":
             runProbe(Array(arguments.dropFirst()))
             return true
@@ -32,6 +63,10 @@ enum DiagnosticsCLI {
     AirStats — macOS system statistics
 
       AirStats                                launch the menu bar app
+      AirStats --config FILE                  launch with a TOML file for this session
+      AirStats --config-path                  print the resolved configuration path
+      AirStats --check-config FILE            validate TOML without launching
+      AirStats --export-config                write current settings as TOML to stdout
       AirStats --probe [collectors…] [flags]  sample collectors and print results
       AirStats --render [surfaces…] [flags]   render UI surfaces to PNG (no screen needed)
 

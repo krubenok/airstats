@@ -160,6 +160,150 @@ struct WindowTortureTests {
         #expect(controller.activeEventMonitorCount == 0)
     }
 
+    @Test("Keyboard activation enters the inspector without dismissing the dashboard")
+    func keyboardInspector() async throws {
+        let s = store()
+        s.update { $0 = .combined }
+        let engine = MetricsEngine(settingsStore: s)
+        engine.loadFixture(snapshot: SnapshotFixtures.nominal, history: MetricHistory(capacity: 60, sampleInterval: 3))
+        let controller = PanelController(engine: engine, settings: s)
+        let inspector = CardInspector()
+        controller.show(anchoredTo: nil, on: NSScreen.main)
+        defer { inspector.close(); controller.hide() }
+        let parent = try #require(NSApp.windows.first { $0.delegate === controller })
+        let marker = TileAnchor(frame: NSRect(x: 0, y: 0, width: 50, height: 30))
+        parent.contentView?.addSubview(marker)
+        parent.makeKey()
+        inspector.hover(.clock, anchor: marker, engine: engine, settings: s, click: true, keyboard: true)
+        let deadline = ContinuousClock.now + .seconds(2)
+        while parent.childWindows?.first == nil && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let child = try #require(parent.childWindows?.first)
+        #expect(child.isKeyWindow)
+        #expect(controller.isVisible)
+        inspector.close()
+        #expect(parent.isKeyWindow)
+        #expect(controller.isVisible)
+    }
+
+    @Test("All seven dashboard inspectors stay next to their parent and close cleanly")
+    func inspectorWindows() async throws {
+        let s = store()
+        s.update { $0 = .combined }
+        let engine = MetricsEngine(settingsStore: s)
+        engine.loadFixture(snapshot: SnapshotFixtures.nominal, history: MetricHistory(capacity: 60, sampleInterval: 3))
+        let parent = NSPanel(contentRect: CGRect(x: 500, y: 100, width: 312, height: 640),
+                             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        parent.isReleasedWhenClosed = false
+        parent.orderFront(nil)
+        let inspector = CardInspector()
+        defer { inspector.close(); parent.close() }
+        for card in DashboardCard.allCases {
+            inspector.present(card, parent: parent, tile: parent.frame, engine: engine, settings: s)
+            try await Task.sleep(for: .milliseconds(35))
+            let child = try #require(parent.childWindows?.first)
+            #expect(child.isVisible)
+            #expect(child.canBecomeKey)
+            #expect(!child.canBecomeMain)
+            #expect(child.styleMask.contains(.nonactivatingPanel))
+            #expect(child.title == card.rawValue + " details")
+            #expect(parent.childWindows?.count == 1)
+            #expect(inspector.selected == card)
+        }
+        // A pointer over the inspector would cancel leave(). Simulate a genuine
+        // exit, then allow for the main actor to schedule the 250 ms dismissal.
+        parent.childWindows?.first?.ignoresMouseEvents = true
+        inspector.leave()
+        let deadline = ContinuousClock.now + .seconds(2)
+        while inspector.selected != nil && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        #expect(inspector.selected == nil)
+        #expect(parent.childWindows?.isEmpty != false)
+    }
+
+    #if DEBUG
+    @Test("Paused readouts repaint on appearance and highlight changes")
+    func pausedReadout() async throws {
+        let s = store()
+        s.update { $0 = .combined }
+        let engine = MetricsEngine(settingsStore: s)
+        engine.loadFixture(snapshot: SnapshotFixtures.nominal, history: MetricHistory(capacity: 60, sampleInterval: 3))
+        let status = StatusItemController(engine: engine, settings: s)
+        status.install()
+        defer { status.remove() }
+        let button = try #require(status.testButton)
+        let layer = try #require(status.testLayer)
+        button.appearance = NSAppearance(named: .darkAqua)
+        let dark = try #require(layer.contents) as AnyObject
+        button.appearance = NSAppearance(named: .aqua)
+        let light = try #require(layer.contents) as AnyObject
+        #expect(dark !== light)
+        button.highlight(true)
+        let pressed = try #require(layer.contents) as AnyObject
+        #expect(light !== pressed)
+        button.highlight(false)
+        let released = try #require(layer.contents) as AnyObject
+        #expect(pressed !== released)
+    }
+
+    @Test("The status layer presents new graph pixels on successive live samples")
+    func visibleReadout() async throws {
+        let s = store()
+        s.update { $0 = .combined }
+        let engine = MetricsEngine(settingsStore: s)
+        let status = StatusItemController(engine: engine, settings: s)
+        status.install()
+        engine.start()
+        defer { status.remove(); engine.stop() }
+        let layer = try #require(status.testLayer)
+        var pixels: [Data] = []
+        for _ in 0..<4 {
+            try await Task.sleep(for: .milliseconds(3100))
+            let shown = try #require(layer.presentation())
+            #expect(!shown.isHidden && shown.opacity == 1)
+            #expect(shown.bounds.width > 0 && shown.bounds.height > 0)
+            let contents = try #require(shown.contents)
+            let bitmap = contents as! CGImage
+            let bytes = try #require(bitmap.dataProvider?.data) as Data
+            #expect(bytes.contains { $0 != 0 })
+            pixels.append(bytes)
+        }
+        #expect(Set(pixels).count >= 3)
+    }
+    #endif
+
+    @Test("Combined opens a native glass dashboard and releases its input monitors")
+    func combinedPanel() async throws {
+        let s = store()
+        s.update { $0 = .combined }
+        let engine = MetricsEngine(settingsStore: s)
+        engine.loadFixture(snapshot: SnapshotFixtures.nominal,
+                           history: MetricHistory(capacity: 60, sampleInterval: 3))
+        let controller = PanelController(engine: engine, settings: s)
+        let original = Set(NSApp.windows.map(ObjectIdentifier.init))
+        controller.show(anchoredTo: nil, on: NSScreen.main)
+        defer { controller.hide() }
+        try await Task.sleep(for: .milliseconds(200))
+        let panel = try #require(NSApp.windows.first {
+            $0.isVisible && $0 is NSPanel && !original.contains(ObjectIdentifier($0))
+        })
+        #expect(abs(panel.frame.width - PanelSettings.overviewWidth) < 1)
+        #expect(panel.frame.height >= 400)
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *) {
+            func containsGlass(_ view: NSView) -> Bool {
+                view is NSGlassEffectView || view.subviews.contains(where: containsGlass)
+            }
+            let content = try #require(panel.contentView)
+            #expect(containsGlass(content))
+        }
+        #endif
+        controller.hide()
+        #expect(controller.activeEventMonitorCount == 0)
+    }
+
     @Test("a disclosure resizes once while keeping the panel's top edge anchored")
     func disclosureResizesFromTopEdge() async throws {
         let s = store()
@@ -167,8 +311,12 @@ struct WindowTortureTests {
         engine.loadFixture(snapshot: SnapshotFixtures.nominal,
                            history: MetricHistory(capacity: 60, sampleInterval: 1))
         let controller = PanelController(engine: engine, settings: s)
+        // A prior panel may still be visible during its fade-out.
+        let existing = Set(NSApp.windows.map(ObjectIdentifier.init))
         controller.show(anchoredTo: nil, on: NSScreen.main)
-        let window = try #require(NSApp.windows.first { $0.isVisible })
+        let window = try #require(NSApp.windows.first {
+            $0.isVisible && $0 is NSPanel && !existing.contains(ObjectIdentifier($0))
+        })
         let before = window.frame
 
         controller.toggleModule(.memory)

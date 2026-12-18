@@ -276,7 +276,7 @@ public struct MenuBarSettings: Sendable, Codable, Equatable {
     public static let usesFixedWidth = true
     /// Previously `itemSpacing`, a 0–24 slider. 8 is the gap AppKit puts between its
     /// own status items, which is the gap this has to match to look like it belongs.
-    public static let itemSpacing: Double = 8
+    public static let itemSpacing: Double = 6
 
     public init(items: [MenuBarItemConfig] = MenuBarSettings.defaultItems,
                 usesCombinedItem: Bool = true,
@@ -378,6 +378,7 @@ public enum PanelModule: String, Sendable, Codable, CaseIterable, Equatable, Has
 /// sort, rather than by opening a window.
 public struct PanelSettings: Sendable, Codable, Equatable {
     /// Modules the user has collapsed to just their summary row.
+    public var startsWithOverview = false
     public var collapsedModules: Set<PanelModule>
     /// Draw the history chart under an expanded module's rows.
     public var showsHistoryChart: Bool
@@ -388,6 +389,7 @@ public struct PanelSettings: Sendable, Codable, Equatable {
     /// columns and a process name room beside its icon, and still leaves the panel
     /// narrower than the narrowest MacBook screen at any status item position.
     public static let width: Double = 380
+    public static let overviewWidth: Double = 312
     /// Previously `processRowCount`.
     public static let processRowCount = 5
     /// The ways Top Processes can rank. Memory is left out because the Memory module
@@ -448,7 +450,7 @@ public struct PanelSettings: Sendable, Codable, Equatable {
     /// `processSort` rather than the old `processSortKey`, which files from before the
     /// panel pane was removed may still carry with a key this list no longer offers.
     private enum CodingKeys: String, CodingKey {
-        case collapsedModules, showsHistoryChart, processSort
+        case startsWithOverview, collapsedModules, showsHistoryChart, processSort
     }
 
     /// Decoded leniently, and settings files written before the panel pane was removed
@@ -456,6 +458,7 @@ public struct PanelSettings: Sendable, Codable, Equatable {
     /// read, and an unknown key has never been an error here.
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        startsWithOverview = c.value(.startsWithOverview, or: false)
         collapsedModules = Self.accordion(c.value(.collapsedModules, or: PanelSettings.defaultCollapsed))
         showsHistoryChart = c.value(.showsHistoryChart, or: false)
         let sort = c.value(.processSort, or: ProcessSortKey.cpu)

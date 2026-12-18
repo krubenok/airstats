@@ -442,16 +442,23 @@ public final class PanelController: NSObject, NSWindowDelegate {
     /// SwiftUI grows the window downwards from its bottom-left corner; re-running the
     /// placement re-pins it under the status item and re-applies the height cap.
     public func windowDidResize(_ notification: Notification) {
-        guard let window, isVisible, !isPositioning,
+        guard let window, notification.object as? NSWindow === window, isVisible, !isPositioning,
               !isDisclosureTransitionActive else { return }
         position(window, anchoredTo: lastAnchor, on: lastScreen)
     }
 
     /// Covers the dismissal the mouse monitor cannot see: ⌘-tabbing to another app.
     public func windowDidResignKey(_ notification: Notification) {
-        guard isVisible else { return }
-        WindowLog.log("panel resigned key; dismissing")
-        hide()
+        guard isVisible, let window else { return }
+        let generation = presentation
+        // AppKit announces resignation before the new key window has settled.
+        // The parent and its inspector share a delegate and a dismissal boundary.
+        DispatchQueue.main.async { [weak self, weak window] in
+            guard let self, self.presentation == generation, self.isVisible, let window,
+                  !window.isKeyWindow, window.childWindows?.contains(where: { $0.isKeyWindow }) != true
+            else { return }
+            self.hide()
+        }
     }
 
     // MARK: Dismissal

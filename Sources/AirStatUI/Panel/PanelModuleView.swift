@@ -30,6 +30,7 @@ struct PanelModuleView: View {
     /// Width of the qualifier column beside the headline value, shared by every row so
     /// the numbers keep one right edge. See `PanelSummary.captionColumnWidth(for:)`.
     var captionColumnWidth: CGFloat
+    var inspectorTint: Color? = nil
 
     @State private var isHovering = false
     /// Which window the module's history chart shows, once the user has picked one.
@@ -57,15 +58,15 @@ struct PanelModuleView: View {
     /// nothing sits on top of it — so it takes the colour text takes.
     static let barTint = Design.Palette.primaryText
 
-    var tint: Color { Self.barTint }
+    var tint: Color { inspectorTint ?? Self.barTint }
 
     /// The history chart stays a step quieter than the bars: a stroked line reads at
     /// secondary weight where a filled bar does not.
-    var chartTint: Color { Design.Palette.secondaryText }
+    var chartTint: Color { inspectorTint ?? Design.Palette.secondaryText }
 
     /// The low-to-high band of the history chart, under its mean line. Fainter than
     /// a bar's fill: it is context for the line, not a reading of its own.
-    var bandTint: Color { Design.Palette.primaryText.opacity(0.10) }
+    var bandTint: Color { (inspectorTint ?? Design.Palette.primaryText).opacity(0.10) }
 
     /// A module glyph is a thin shape beside a heading it does not compete with, so it
     /// sits at secondary weight — nine icons at full strength is a wall.
