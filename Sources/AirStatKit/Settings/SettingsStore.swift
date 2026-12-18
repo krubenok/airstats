@@ -84,8 +84,26 @@ public final class SettingsStore {
     public nonisolated static var defaultDirectory: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
+        return prepareDirectory(in: base)
+    }
+
+    /// Both the app and --export-config use this directory. Copy the old files
+    /// once, without altering the original installation or replacing fork data.
+    nonisolated static func prepareDirectory(in base: URL) -> URL {
+        let manager = FileManager.default
         let dir = base.appendingPathComponent("AirStats Combined", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let legacy = base.appendingPathComponent("AirStats", isDirectory: true)
+        try? manager.createDirectory(at: dir, withIntermediateDirectories: true)
+        var files = ["history.bin"]
+        if !manager.fileExists(atPath: dir.appendingPathComponent("settings.json").path) {
+            files += ["settings.json", "settings.backup.json"]
+        }
+        for name in files {
+            let source = legacy.appendingPathComponent(name)
+            let destination = dir.appendingPathComponent(name)
+            guard !manager.fileExists(atPath: destination.path), manager.fileExists(atPath: source.path) else { continue }
+            try? manager.copyItem(at: source, to: destination)
+        }
         return dir
     }
 

@@ -21,6 +21,52 @@ struct ConfigurationFileTests {
         #expect(path(env, args: ["--config", "/override.toml"]) == "/override.toml")
     }
 
+    @Test func legacyDirectorySeedsTOMLWithoutReplacingForkData() throws {
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let old = base.appendingPathComponent("AirStats")
+        let config = base.appendingPathComponent(".config/airstats/config.toml")
+        try FileManager.default.createDirectory(at: old, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: base) }
+        var previous = Settings()
+        previous.general.updateInterval = 10
+        let original = try JSONEncoder().encode(previous)
+        try original.write(to: old.appendingPathComponent("settings.json"))
+        try Data([1, 2]).write(to: old.appendingPathComponent("history.bin"))
+        let dir = SettingsStore.prepareDirectory(in: base)
+        let json = dir.appendingPathComponent("settings.json")
+        let history = dir.appendingPathComponent("history.bin")
+        let migrated = try JSONDecoder().decode(Settings.self, from: Data(contentsOf: json))
+        try ConfigurationFile.seed(config, with: migrated)
+        #expect(try ConfigurationFile.read(config).1 == previous)
+        #expect(try Data(contentsOf: history) == Data([1, 2]))
+        try Data([3]).write(to: history)
+        let edited = try JSONEncoder().encode(Settings.combined)
+        try edited.write(to: json)
+        _ = SettingsStore.prepareDirectory(in: base)
+        #expect(try Data(contentsOf: history) == Data([3]))
+        #expect(try Data(contentsOf: json) == edited)
+        #expect(try Data(contentsOf: old.appendingPathComponent("settings.json")) == original)
+    }
+
+    @Test func sparseReadoutsHaveStableDistinctIDs() throws {
+        let inherited = Data("menuBar.usesCombinedItem = false".utf8)
+        #expect(try SettingsTOML.decode(inherited) == SettingsTOML.decode(inherited))
+        let explicit = UUID()
+        let config = Data("""
+        [[menuBar.items]]
+        metric = "cpuUsage"
+        [[menuBar.items]]
+        metric = "cpuUsage"
+        [[menuBar.items]]
+        metric = "gpuUsage"
+        id = "\(explicit)"
+        """.utf8)
+        let first = try SettingsTOML.decode(config).menuBar.items.map(\.id)
+        #expect(Set(first).count == 3)
+        #expect(first.last == explicit)
+        #expect(try SettingsTOML.decode(config).menuBar.items.map(\.id) == first)
+    }
+
     @Test func fullRoundTrip() throws {
         var settings = Settings.combined
         settings.desktopWidget.originX = -87.5

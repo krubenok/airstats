@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import TOML
 
@@ -52,7 +53,13 @@ public enum SettingsTOML {
             merged["shortcuts"] = .table(["bindings": .array(pairs)])
         }
         let json = try JSONEncoder().encode(merged)
-        let result = SettingsStore.sanitize(try JSONDecoder().decode(Settings.self, from: json))
+        var result = SettingsStore.sanitize(try JSONDecoder().decode(Settings.self, from: json))
+        // Missing IDs must survive a reload, including repeated metrics and
+        // inherited defaults. Explicit UUIDs always take precedence.
+        assignIDs(&result.menuBar.items, from: input["menuBar"], key: "items",
+                  metric: { $0.metric.rawValue }, id: \.id)
+        assignIDs(&result.notifications.rules, from: input["notifications"], key: "rules",
+                  metric: { $0.metric.rawValue }, id: \.id)
         guard result.schemaVersion == Settings.currentSchemaVersion else { throw Invalid("Unsupported schemaVersion.") }
         guard Set(result.menuBar.items.map(\.id)).count == result.menuBar.items.count,
               Set(result.notifications.rules.map(\.id)).count == result.notifications.rules.count else {
@@ -65,6 +72,24 @@ public enum SettingsTOML {
         // and values that would otherwise silently revert to a default.
         try check(.table(input), against: .table(document(result)), path: "")
         return result
+    }
+
+    private static func assignIDs<Row>(_ rows: inout [Row], from section: TOMLValue?, key: String,
+                                       metric: (Row) -> String, id: WritableKeyPath<Row, UUID>) {
+        var supplied: [TOMLValue] = []
+        if case .table(let fields) = section, case .array(let values) = fields[key] { supplied = values }
+        var counts: [String: Int] = [:]
+        for index in rows.indices {
+            let name = metric(rows[index])
+            let occurrence = counts[name, default: 0]
+            counts[name] = occurrence + 1
+            if index < supplied.count, case .table(let row) = supplied[index], row["id"] != nil { continue }
+            let seed = "AirStats.\(key).\(name).\(occurrence)"
+            var bytes = Array(SHA256.hash(data: Data(seed.utf8)).prefix(16))
+            bytes[6] = (bytes[6] & 0x0f) | 0x80 // Custom UUID version 8.
+            bytes[8] = (bytes[8] & 0x3f) | 0x80
+            rows[index][keyPath: id] = bytes.withUnsafeBytes { UUID(uuid: $0.loadUnaligned(as: uuid_t.self)) }
+        }
     }
 
     private static func check(_ input: TOMLValue, against actual: TOMLValue, path: String) throws {

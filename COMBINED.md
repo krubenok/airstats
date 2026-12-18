@@ -15,7 +15,9 @@ lookup default to off. Updates come from GitHub Releases.
 AirStats reads and writes `$XDG_CONFIG_HOME/airstats/config.toml`. An unset,
 empty or relative base directory falls back to `~/.config/airstats/config.toml`.
 The first launch seeds a missing default file from your existing settings.
-The original JSON, history and a backup of the preceding TOML stay under
+Upgrades from the original edition copy missing JSON settings and history
+from the AirStats support directory without replacing existing fork data.
+The local JSON, history and a backup of the preceding TOML stay under
 `~/Library/Application Support/AirStats Combined/`.
 
 **Settings → About → TOML Configuration** shows the active path. Choose an
@@ -64,7 +66,10 @@ style = "stackedPair"
 showsCaption = false
 ```
 
-Omitted settings inherit the combined defaults. Lists replace the corresponding
+Omitted settings inherit the combined defaults. Readouts without an explicit
+ID keep their menu bar positions across reloads using the metric and its
+occurrence within the list. Give repeated readouts explicit UUIDs to preserve
+their identities when reordering them. Lists replace the corresponding
 defaults, with disabled rules added for missing notification metrics. The tables
 are `general`, `menuBar`, `panel`, `charts`, `desktopWidget`, `notifications`,
 `shortcuts.bindings` and `theme.metrics`. Widget coordinates appear after
