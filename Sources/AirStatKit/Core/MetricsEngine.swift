@@ -223,9 +223,20 @@ public final class MetricsEngine {
         updateActivity()
     }
 
+    private var overviewVisible = false
+    public func setOverviewVisible(_ visible: Bool) {
+        guard overviewVisible != visible else { return }
+        overviewVisible = visible
+        core?.setEnabledSources(currentRequiredSources)
+    }
+
     private var currentRequiredSources: Set<CollectorID> {
-        settingsStore.settings.requiredSources(panelVisible: isPanelVisible,
-                                               desktopWidgetVisible: isDesktopWidgetVisible)
+        var sources = settingsStore.settings.requiredSources(panelVisible: isPanelVisible,
+                                                            desktopWidgetVisible: isDesktopWidgetVisible)
+        if overviewVisible && isPanelVisible && !isDesktopWidgetVisible {
+            sources.remove(.processes)
+        }
+        return sources
     }
 
     // MARK: Settings

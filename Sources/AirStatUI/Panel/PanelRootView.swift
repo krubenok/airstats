@@ -38,6 +38,7 @@ public struct PanelRootView: View {
     public init(engine: MetricsEngine, settings: SettingsStore, updates: SoftwareUpdater? = nil) {
         self.engine = engine
         self.settings = settings
+        _overview = State(initialValue: settings.settings.panel.startsWithOverview)
         self.updates = updates
         self.layout = nil
     }
@@ -46,6 +47,7 @@ public struct PanelRootView: View {
          layout: PanelLayoutState) {
         self.engine = engine
         self.settings = settings
+        _overview = State(initialValue: settings.settings.panel.startsWithOverview)
         self.updates = updates
         self.layout = layout
     }
@@ -58,6 +60,8 @@ public struct PanelRootView: View {
         }
     }
 
+    @State private var overview = true
+
     private var content: some View {
         VStack(alignment: .leading, spacing: 0) {
             if let pending = updates?.pending {
@@ -69,7 +73,7 @@ public struct PanelRootView: View {
                 }
                 PanelSeparator()
             }
-            if let insight {
+            if !overview, let insight {
                 PanelInsightRow(insight: insight) { [layout, settings] in
                     let module = insight.kind.module
                     guard settings.settings.panel.collapsedModules.contains(module) else { return }
@@ -83,11 +87,15 @@ public struct PanelRootView: View {
             }
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: 0) {
-                    let captionColumnWidth = captionColumnWidth
-                    ForEach(Array(modules.enumerated()), id: \.element) { index, module in
-                        if index > 0 { PanelSeparator(isVisible: separatorNeeded(before: index)) }
-                        PanelModuleView(module: module, engine: engine, settings: settings,
-                                        layout: layout, captionColumnWidth: captionColumnWidth)
+                    if overview {
+                        CombinedOverview(engine: engine, settings: settings)
+                    } else {
+                        let captionColumnWidth = captionColumnWidth
+                        ForEach(Array(modules.enumerated()), id: \.element) { index, module in
+                            if index > 0 { PanelSeparator(isVisible: separatorNeeded(before: index)) }
+                            PanelModuleView(module: module, engine: engine, settings: settings,
+                                            layout: layout, captionColumnWidth: captionColumnWidth)
+                        }
                     }
                 }
                 .padding(.vertical, Design.Space.xs)
@@ -108,7 +116,10 @@ public struct PanelRootView: View {
             .scrollIndicators(.never)
             .defaultScrollAnchor(.top)
             PanelSeparator()
-            PanelFooterView()
+            PanelFooterView(overview: $overview)
+                .onChange(of: overview, initial: true) { _, current in
+                    engine.setOverviewVisible(current)
+                }
         }
         // The list takes whatever height the window has, and the rows sit at its top.
         //
@@ -313,6 +324,7 @@ extension PanelInsight.Kind {
 }
 
 struct PanelFooterView: View {
+    @Binding var overview: Bool
     @Environment(\.panelActions) private var actions
 
     var body: some View {
@@ -320,6 +332,9 @@ struct PanelFooterView: View {
             PanelFooterButton(title: "Settings…", symbol: "gearshape", action: actions.openSettings)
                 .keyboardShortcut(",", modifiers: .command)
             Spacer(minLength: Design.Space.m)
+            Button(overview ? "Details" : "Overview") { overview.toggle() }
+                .buttonStyle(.bordered).controlSize(.small)
+            Spacer()
             PanelFooterButton(title: "Quit", symbol: "power", action: actions.quit)
                 .keyboardShortcut("q", modifiers: .command)
         }

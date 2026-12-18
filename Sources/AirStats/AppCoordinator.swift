@@ -83,10 +83,7 @@ final class AppCoordinator {
         engine.start()
         thresholdMonitor.start()
         hotKeys.start()
-        // Sparkle schedules its own checks from here, once a week, and shows its window
-        // only when it finds something.
-        updater.start()
-        updateAnnouncer.start()
+        // Local builds must never install the upstream release over the fork.
         desktopWidget.syncWithSettings()
 
         registerSystemObservers()

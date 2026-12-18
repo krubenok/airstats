@@ -50,11 +50,11 @@ public final class SettingsStore {
         self.backupURL = dir.appendingPathComponent("settings.backup.json")
         self.saveDebounce = saveDebounce
         let (loaded, diagnostic) = SettingsStore.load(from: fileURL, backup: backupURL)
-        self.settings = loaded
+        self.settings = directory == nil && !FileManager.default.fileExists(atPath: fileURL.path) && diagnostic == nil ? .combined : loaded
         self.loadDiagnostic = diagnostic
         // `didSet` does not fire during initialisation, so the first paint would use
         // the shipped palette and only pick up the user's colours on their next edit.
-        SettingsStore.currentTheme = loaded.theme
+        SettingsStore.currentTheme = settings.theme
     }
 
     /// Note that `HOME` does not redirect `applicationSupportDirectory`, so a test
@@ -63,7 +63,7 @@ public final class SettingsStore {
     public nonisolated static var defaultDirectory: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
-        let dir = base.appendingPathComponent("AirStats", isDirectory: true)
+        let dir = base.appendingPathComponent("AirStats Combined", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }
@@ -79,7 +79,7 @@ public final class SettingsStore {
     }
 
     public func resetToDefaults() {
-        settings = Settings()
+        settings = .combined
         flush()
     }
 

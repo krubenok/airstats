@@ -160,15 +160,8 @@ public final class StatusItemController {
         button.setAccessibilityLabel(label)
 
         let content = MenuBarContentView(frame: .zero)
-        content.translatesAutoresizingMaskIntoConstraints = false
-        button.addSubview(content)
-        NSLayoutConstraint.activate([
-            content.leadingAnchor.constraint(equalTo: button.leadingAnchor),
-            content.trailingAnchor.constraint(equalTo: button.trailingAnchor),
-            content.topAnchor.constraint(equalTo: button.topAnchor),
-            content.bottomAnchor.constraint(equalTo: button.bottomAnchor),
-        ])
-
+        button.imagePosition = .imageOnly
+        button.imageScaling = .scaleNone
         return Hosted(readout: readout, item: item, content: content)
     }
 
@@ -254,7 +247,12 @@ public final class StatusItemController {
             let slice = StatusItemController.slice(model, readout: entry.readout)
             guard entry.content.update(with: slice) else { continue }
             let width = entry.content.intrinsicContentSize.width
-            if entry.item.length != width { entry.item.length = width }
+            guard let button = entry.item.button else { continue }
+            let length = width + 4
+            if entry.item.length != length { entry.item.length = length }
+            button.effectiveAppearance.performAsCurrentDrawingAppearance {
+                button.image = entry.content.statusImage(width: width)
+            }
             entry.item.button?.setAccessibilityValue(slice.accessibilityDescription)
         }
     }

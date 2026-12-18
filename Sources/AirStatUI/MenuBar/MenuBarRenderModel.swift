@@ -20,6 +20,7 @@ public struct MenuBarLine: Equatable, Sendable {
     public var widestText: String
     /// Oldest-to-newest samples for graph styles, normalised to 0...1.
     public var series: [Float]
+    public var efficiency: [Float] = []
 
     public init(glyph: String? = nil, valueText: String, widestText: String,
                 series: [Float] = []) {
@@ -267,15 +268,16 @@ public struct MenuBarRenderModel: Equatable, Sendable {
             // rates side by side are 130 points of menu bar for one readout; the arrow
             // already says this is a flow, and the panel and the accessibility label
             // both still carry the units in full.
-            let rateWidest = MenuBarRenderModel.widestCompactNetworkRate(formatter)
+            let compact = !settings.panel.startsWithOverview
+            let rateWidest = MenuBarRenderModel.widestCompactNetworkRate(formatter, compact: compact)
             var uploadText = dash
             // The two lights, for the `.statusDot` style. Up means a primary
             // interface with a route out, the same test the panel's connection row
             // uses, and a direction is lit while it is moving or was within the hold.
             var networkStatus: MenuBarItemRender.NetworkStatus?
             if let net = snapshot.network.value {
-                valueText = formatter.networkRate(net.downloadBytesPerSecond, compact: true)
-                uploadText = formatter.networkRate(net.uploadBytesPerSecond, compact: true)
+                valueText = formatter.networkRate(net.downloadBytesPerSecond, compact: compact)
+                uploadText = formatter.networkRate(net.uploadBytesPerSecond, compact: compact)
                 unavailable = false
                 accessibilityValue = "Network down \(formatter.networkRate(net.downloadBytesPerSecond)), "
                     + "up \(formatter.networkRate(net.uploadBytesPerSecond))"
@@ -292,13 +294,13 @@ public struct MenuBarRenderModel: Equatable, Sendable {
             // normalising each to its own peak would make a trickle of upload look
             // identical to a saturated link.
             let pair = drawsSeries ? jointlyNormalized(history, .networkDownload, .networkUpload) : ([], [])
-            // The stacked style angles its arrows to the diagonal; the one-line
-            // styles keep the vertical pair they have always drawn.
+            // Compact stacked rates show upload over download without arrows.
             let stacked = config.style == .stackedPair
-            secondary = MenuBarLine(glyph: stacked ? "↗" : "↑", valueText: uploadText,
+            let hideArrows = stacked && settings.panel.startsWithOverview
+            secondary = MenuBarLine(glyph: hideArrows ? nil : (stacked ? "↗" : "↑"), valueText: uploadText,
                                     widestText: rateWidest, series: pair.1)
             return finish(config: config, caption: nil,
-                          primary: MenuBarLine(glyph: stacked ? "↙" : "↓",
+                          primary: MenuBarLine(glyph: hideArrows ? nil : (stacked ? "↙" : "↓"),
                                                valueText: valueText,
                                                widestText: rateWidest, series: pair.0),
                           secondary: secondary,
@@ -415,9 +417,14 @@ public struct MenuBarRenderModel: Equatable, Sendable {
         }
 
         let series = drawsSeries ? seriesKey.map { normalizedSeries(history, key: $0) } ?? [] : []
+        var primary = MenuBarLine(valueText: valueText, widestText: widest, series: series)
+        if config.style == .graph && metric == .cpuUsage, let cpu = snapshot.cpu.value,
+           !cpu.perCore.isEmpty, cpu.efficiencyBusy != nil {
+            let weight = Float(cpu.coreKinds.filter { $0 == .efficiency }.count) / Float(cpu.perCore.count)
+            primary.efficiency = normalizedSeries(history, key: .cpuEfficiency).map { $0 * weight }
+        }
         return finish(config: config, caption: caption(for: config),
-                      primary: MenuBarLine(valueText: valueText, widestText: widest,
-                                           series: series),
+                      primary: primary,
                       secondary: nil,
                       unavailable: unavailable, accessibility: accessibilityValue,
                       settings: settings, battery: battery,
@@ -591,11 +598,11 @@ public struct MenuBarRenderModel: Equatable, Sendable {
     /// The widest string the compact rate form can produce, generated *through* the
     /// formatter so it follows the user's bits-versus-bytes and binary-versus-decimal
     /// choices instead of assuming them.
-    private static func widestCompactNetworkRate(_ formatter: MetricFormatter) -> String {
+    private static func widestCompactNetworkRate(_ formatter: MetricFormatter, compact: Bool) -> String {
         let probe = formatter.networkUnit == .bits
             ? 999 * 1_000_000 / 8.0
             : 999 * pow(formatter.byteStyle.base, 2)
-        return formatter.networkRate(probe, compact: true)
+        return formatter.networkRate(probe, compact: compact)
     }
 
     private static func widestCompactDiskRate(_ formatter: MetricFormatter) -> String {

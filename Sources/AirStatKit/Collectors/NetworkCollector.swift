@@ -188,10 +188,15 @@ public final class NetworkCollector: MetricSource {
             return .failure(.failed("the kernel reported no network interfaces"))
         }
 
-        var indexByName: [String: Int] = [:]
-        indexByName.reserveCapacity(links.count)
-        for (index, link) in links.enumerated() { indexByName[link.name] = index }
-        applyAddresses(to: &links, indexByName: indexByName)
+        // The closed menu only consumes physical byte counters. Keep baselines
+        // current without querying addresses, DNS or Wi-Fi signal strength.
+        let details = context.activity >= .desktopWidget
+        if details {
+            var indexByName: [String: Int] = [:]
+            indexByName.reserveCapacity(links.count)
+            for (index, link) in links.enumerated() { indexByName[link.name] = index }
+            applyAddresses(to: &links, indexByName: indexByName)
+        }
         classifyNewNames(links)
 
         // A wake re-baselines rather than differencing: the counters survive sleep but
@@ -211,6 +216,7 @@ public final class NetworkCollector: MetricSource {
         var ratedInterfaces = 0
         var vpnActive = false
 
+        let primaryName = primaryInterfaceName()
         for link in links {
             var baseline = baselines[link.name] ?? Baselines()
             if rebaseline { baseline.reset() }
@@ -230,6 +236,7 @@ public final class NetworkCollector: MetricSource {
                 if let outRate { uploadRate += outRate; ratedInterfaces += 1 }
             }
 
+            guard details || link.name == primaryName else { continue }
             let port = classify(link)
             if port.type == .vpn, link.isUp, link.hasRoutableAddress { vpnActive = true }
 
@@ -272,14 +279,13 @@ public final class NetworkCollector: MetricSource {
         let wifiLinkIsUp = links.first { $0.name == wifiInterfaceName }?.isUp ?? false
         // `lastWiFiRead` is a ContinuousClock instant, so a sleep counts against the
         // interval and the link quality is re-read on the first sample after a wake.
-        refreshWiFi(force: false, linkIsUp: wifiLinkIsUp)
+        if details { refreshWiFi(force: false, linkIsUp: wifiLinkIsUp) }
 
         // Returns immediately whether or not it starts anything: the round trip belongs
         // to URLSession's queues, so nothing behind us on the sampling queue waits for
         // a server on the far side of the internet.
         publicIPLookup.refreshIfDue()
 
-        let primaryName = primaryInterfaceName()
         let primary = primaryName.flatMap { name in stats.first { $0.name == name } }
         sort(&stats, primaryName: primaryName)
 
