@@ -39,6 +39,11 @@ Homebrew cask and Sparkle feed serve a different build.
 
 For verification and the automated signing process, see [Releasing](RELEASING.md).
 
+## Configuration
+
+Edit `~/.config/airstats/config.toml` or select a different TOML file under
+**Settings → About**. See [XDG paths, validation and mise integration](COMBINED.md#configuration).
+
 ## Build from source
 
 The universal build has been verified with Xcode 27 on Apple silicon. Older Xcode and

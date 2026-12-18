@@ -72,7 +72,7 @@ public final class MetricsEngine {
         self.history = MetricHistory(capacity: s.historyCapacity,
                                      sampleInterval: s.general.updateInterval)
         self.dayHistoryFile = MinuteHistoryFile(
-            directory: settingsStore.settingsFileURL.deletingLastPathComponent())
+            directory: settingsStore.storageDirectory)
     }
 
     // MARK: Lifecycle

@@ -15,7 +15,7 @@ public final class SettingsStore {
             guard settings != oldValue else { return }
             SettingsStore.currentTheme = settings.theme
             revision &+= 1
-            scheduleSave()
+            if !loading { scheduleSave() }
         }
     }
 
@@ -39,12 +39,18 @@ public final class SettingsStore {
     /// so the UI can tell the user rather than silently resetting their setup.
     public private(set) var loadDiagnostic: String?
 
+    public private(set) var configurationURL: URL?
+    public var storageDirectory: URL { fileURL.deletingLastPathComponent() }
+    @ObservationIgnored private var sourceData: Data?
+    @ObservationIgnored private var savedSettings: Settings?
+    @ObservationIgnored private var loading = false
     private let fileURL: URL
     private let backupURL: URL
     private var saveTask: Task<Void, Never>?
     private let saveDebounce: Duration
 
-    public init(directory: URL? = nil, saveDebounce: Duration = .milliseconds(400)) {
+    public init(directory: URL? = nil, saveDebounce: Duration = .milliseconds(400),
+                configurationURL: URL? = nil) {
         let dir = directory ?? SettingsStore.defaultDirectory
         self.fileURL = dir.appendingPathComponent("settings.json")
         self.backupURL = dir.appendingPathComponent("settings.backup.json")
@@ -52,6 +58,21 @@ public final class SettingsStore {
         let (loaded, diagnostic) = SettingsStore.load(from: fileURL, backup: backupURL)
         self.settings = directory == nil && !FileManager.default.fileExists(atPath: fileURL.path) && diagnostic == nil ? .combined : loaded
         self.loadDiagnostic = diagnostic
+        self.configurationURL = configurationURL ?? (directory == nil ? ConfigurationFile.location() : nil)
+        if let url = self.configurationURL {
+            do {
+                if url == ConfigurationFile.defaultURL() {
+                    try ConfigurationFile.seed(url, with: self.settings)
+                }
+                let (data, value) = try ConfigurationFile.read(url)
+                self.settings = value
+                self.sourceData = data
+                self.savedSettings = value
+                self.loadDiagnostic = nil
+            } catch {
+                self.loadDiagnostic = "Using local settings. \(error.localizedDescription) Reload after fixing \(url.path)."
+            }
+        }
         // `didSet` does not fire during initialisation, so the first paint would use
         // the shipped palette and only pick up the user's colours on their next edit.
         SettingsStore.currentTheme = settings.theme
@@ -132,6 +153,44 @@ public final class SettingsStore {
         flush()
     }
 
+    /// Switch only after validation. A broken file is never promoted to the
+    /// active source or overwritten by the normal quit-time flush.
+    public func useConfiguration(_ url: URL) throws {
+        if url != configurationURL {
+            flush()
+            if url == ConfigurationFile.defaultURL() { try ConfigurationFile.seed(url, with: settings) }
+        }
+        let (data, value) = try ConfigurationFile.read(url)
+        saveTask?.cancel()
+        saveTask = nil
+        loading = true
+        defer { loading = false }
+        configurationURL = url
+        sourceData = data
+        savedSettings = value
+        settings = value
+        loadDiagnostic = nil
+    }
+
+    private func saveConfiguration(to url: URL) {
+        guard let sourceData, settings != savedSettings else { return }
+        do {
+            // Atomic replacement of the symlink itself would sever the mise link.
+            let target = url.resolvingSymlinksInPath()
+            let data = try SettingsTOML.encode(settings)
+            guard try Data(contentsOf: target) == sourceData else {
+                throw SettingsTOML.Invalid("The file changed outside AirStats. Reload before editing.")
+            }
+            try sourceData.write(to: storageDirectory.appendingPathComponent("config.backup.toml"), options: .atomic)
+            try data.write(to: target, options: .atomic)
+            self.sourceData = data
+            savedSettings = settings
+            loadDiagnostic = nil
+        } catch {
+            loadDiagnostic = "Could not save \(url.lastPathComponent). \(error.localizedDescription)"
+        }
+    }
+
     // MARK: Persistence
 
     private func scheduleSave() {
@@ -142,9 +201,12 @@ public final class SettingsStore {
         let delay = saveDebounce
         saveTask = Task { [weak self] in
             try? await Task.sleep(for: delay)
-            guard !Task.isCancelled else { return }
-            await SettingsStore.write(snapshot, to: url, backup: backup)
-            _ = self
+            guard !Task.isCancelled, let self else { return }
+            if let config = self.configurationURL {
+                self.saveConfiguration(to: config)
+            } else {
+                await SettingsStore.write(snapshot, to: url, backup: backup)
+            }
         }
     }
 
@@ -152,6 +214,10 @@ public final class SettingsStore {
     public func flush() {
         saveTask?.cancel()
         saveTask = nil
+        if let configurationURL {
+            saveConfiguration(to: configurationURL)
+            return
+        }
         let snapshot = settings
         let url = fileURL
         let backup = backupURL
@@ -217,5 +283,5 @@ public final class SettingsStore {
         return s
     }
 
-    public var settingsFileURL: URL { fileURL }
+    public var settingsFileURL: URL { configurationURL ?? fileURL }
 }

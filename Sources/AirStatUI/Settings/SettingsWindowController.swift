@@ -31,7 +31,7 @@ public final class SettingsWindowController: NSObject, NSWindowDelegate {
         // effect only when something applies them. Doing it here means opening
         // settings always reconciles the app with what the user asked for, whatever
         // happened at launch.
-        applyProcessPreferences()
+        Self.applyProcessPreferences(settings.settings)
         // A menu bar app is an accessory; it must activate explicitly or the
         // settings window opens behind whatever the user was doing.
         NSApp.activate(ignoringOtherApps: true)
@@ -85,13 +85,13 @@ public final class SettingsWindowController: NSObject, NSWindowDelegate {
         return window
     }
 
-    private func applyProcessPreferences() {
-        switch settings.settings.general.appearance {
+    public static func applyProcessPreferences(_ settings: AirStatKit.Settings) {
+        switch settings.general.appearance {
         case .system: NSApp.appearance = nil
         case .light: NSApp.appearance = NSAppearance(named: .aqua)
         case .dark: NSApp.appearance = NSAppearance(named: .darkAqua)
         }
-        NSApp.setActivationPolicy(settings.settings.general.showsDockIcon ? .regular : .accessory)
+        NSApp.setActivationPolicy(settings.general.showsDockIcon ? .regular : .accessory)
     }
 }
 

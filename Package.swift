@@ -10,6 +10,7 @@ let package = Package(
         .library(name: "AirStatUI", targets: ["AirStatUI"]),
     ],
     dependencies: [
+        .package(url: "https://github.com/mattt/swift-toml.git", from: "2.0.0"),
         .package(url: "https://github.com/sparkle-project/Sparkle", from: "2.10.0"),
     ],
     targets: [
@@ -19,6 +20,7 @@ let package = Package(
         // system, and the low-level Mach/IOKit code they wrap is not Sendable-clean.
         .target(
             name: "AirStatKit",
+            dependencies: [.product(name: "TOML", package: "swift-toml")],
             swiftSettings: [.swiftLanguageMode(.v5)],
             linkerSettings: [
                 .linkedFramework("IOKit"),

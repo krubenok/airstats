@@ -7,10 +7,85 @@ traffic, memory pressure and composition, startup disk, temperatures, fans,
 battery when present and UTC. Select Details to reach the original AirStats
 modules and process lists. Use Settings to customize the item.
 
-The first launch uses a 3 second sample interval. The fork has a separate
-bundle ID and settings directory (`~/Library/Application Support/AirStats Combined`).
-Launch at login and public IP lookup default to off. The upstream Sparkle
-updater is not started. Build this branch again to update it.
+The first launch uses a 3 second sample interval. Launch at login and public IP
+lookup default to off. Updates come from GitHub Releases.
+
+## Configuration
+
+AirStats reads and writes `$XDG_CONFIG_HOME/airstats/config.toml`. An unset,
+empty or relative base directory falls back to `~/.config/airstats/config.toml`.
+The first launch seeds a missing default file from your existing settings.
+The original JSON, history and a backup of the preceding TOML stay under
+`~/Library/Application Support/AirStats Combined/`.
+
+**Settings → About → TOML Configuration** shows the active path. Choose an
+existing file to make it the persistent source, including at login. Use **Reload**
+after manual edits or a Git pull. **Use XDG Default** clears the saved override.
+The path precedence is `--config FILE`, `AIRSTATS_CONFIG`, the saved selection,
+then XDG. For login with a custom shell environment, use the file picker or
+a symlink in the default location.
+
+```sh
+air=/Applications/AirStats.app/Contents/MacOS/AirStats
+"$air" --config-path
+"$air" --export-config > ~/AirStats-example.toml
+"$air" --check-config ~/AirStats-example.toml
+# Quit any running instance first to try a different file for one session.
+"$air" --config ~/AirStats-example.toml
+```
+
+Export to a **different** file. The shell truncates the destination before the
+command starts. The export contains every current setting, including menu
+items, notification rules, keyboard bindings and theme colors. For example,
+a small file can specify only these overrides.
+
+```toml
+[general]
+launchAtLogin = true
+updateInterval = 3
+fetchesPublicIP = false
+
+[menuBar]
+usesCombinedItem = true
+
+[[menuBar.items]]
+metric = "cpuUsage"
+style = "graph"
+showsCaption = false
+
+[[menuBar.items]]
+metric = "gpuUsage"
+style = "graph"
+showsCaption = false
+
+[[menuBar.items]]
+metric = "networkThroughput"
+style = "stackedPair"
+showsCaption = false
+```
+
+Omitted settings inherit the combined defaults. Lists replace the corresponding
+defaults, with disabled rules added for missing notification metrics. The tables
+are `general`, `menuBar`, `panel`, `charts`, `desktopWidget`, `notifications`,
+`shortcuts.bindings` and `theme.metrics`. Widget coordinates appear after
+positioning it. To define a shortcut, set `keyCode`, `modifierFlags` and
+`characters` under a binding such as `[shortcuts.bindings.togglePanel]`.
+Other action keys are `toggleOverlay`, `toggleMenuBarItem` and `openSettings`.
+The OS owns login authorization and notification permissions.
+
+Settings edits write a complete, sorted TOML document after a short debounce.
+This expands defaults and removes comments. Opening or quitting without edits
+leaves the file alone. If the source changes on disk, AirStats refuses to
+overwrite it. Reload to accept the on-disk version. Invalid files produce a
+diagnostic in About. AirStats does no periodic configuration polling.
+
+With mise, use a symlink so UI edits follow the link into the repository. Review
+the Git diff before committing. The app never commits or pushes changes.
+
+```toml
+[dotfiles]
+"~/.config/airstats/config.toml" = { source = "dotfiles/.config/airstats/config.toml", mode = "symlink" }
+```
 
 ## Local checks
 

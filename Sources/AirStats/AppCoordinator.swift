@@ -79,6 +79,7 @@ final class AppCoordinator {
             }
         }
 
+        SettingsWindowController.applyProcessPreferences(settingsStore.settings)
         statusItem.install()
         engine.start()
         thresholdMonitor.start()
