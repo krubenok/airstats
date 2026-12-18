@@ -39,22 +39,37 @@ struct TileMarker: NSViewRepresentable {
     func updateNSView(_ view: TileAnchor, context: Context) {}
 }
 
+/// Hover only orders the panel front. Keyboard activation explicitly enters it.
+final class InspectorPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+
+    func enterFromKeyboard() {
+        makeKey()
+        recalculateKeyViewLoop()
+        selectNextKeyView(nil)
+    }
+}
+
 @MainActor @Observable
 final class CardInspector {
     private(set) var selected: DashboardCard?
     private var pinned = false
     private let meter = NetworkProcessMeter()
     @ObservationIgnored private var delay: Task<Void, Never>?
-    @ObservationIgnored private var window: NSPanel?
+    @ObservationIgnored private var window: InspectorPanel?
     @ObservationIgnored private weak var engine: MetricsEngine?
 
     func hover(_ card: DashboardCard, anchor: TileAnchor, engine: MetricsEngine,
-               settings: SettingsStore, click: Bool = false) {
+               settings: SettingsStore, click: Bool = false, keyboard: Bool = false) {
         if pinned && !click { return }
         delay?.cancel()
         if click && pinned && selected == card { close(); return }
         pinned = click
-        if selected == card { return }
+        if selected == card {
+            if keyboard { window?.enterFromKeyboard() }
+            return
+        }
         delay = Task { @MainActor [weak self, weak anchor] in
             if !click { try? await Task.sleep(for: .milliseconds(125)) }
             guard let self, !Task.isCancelled, let anchor, let parent = anchor.window,
@@ -62,6 +77,7 @@ final class CardInspector {
             self.present(card, parent: parent,
                          tile: parent.convertToScreen(anchor.convert(anchor.bounds, to: nil)),
                          engine: engine, settings: settings)
+            if keyboard { self.window?.enterFromKeyboard() }
         }
     }
 
@@ -82,7 +98,10 @@ final class CardInspector {
         pinned = false
         selected = nil
         if let window {
-            window.parent?.removeChildWindow(window)
+            let parent = window.parent
+            window.delegate = nil
+            if window.isKeyWindow, parent?.isVisible == true { parent?.makeKey() }
+            parent?.removeChildWindow(window)
             window.orderOut(nil)
             window.contentView = nil
         }
@@ -112,9 +131,10 @@ final class CardInspector {
         self.engine = engine
         engine.setOverviewVisible(!showsProcesses)
         let screen = (parent.screen?.visibleFrame ?? parent.frame).insetBy(dx: 4, dy: 4)
-        let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
+        let panel = InspectorPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
                             backing: .buffered, defer: false)
         panel.isReleasedWhenClosed = false
+        panel.delegate = parent.delegate as? PanelController
         panel.becomesKeyOnlyIfNeeded = true
         panel.isOpaque = false
         panel.backgroundColor = .clear
@@ -157,7 +177,9 @@ struct DashboardTile<Content: View>: View {
         let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
         let active = inspector.selected == card
         Button {
-            inspector.hover(card, anchor: anchor, engine: engine, settings: settings, click: true)
+            let event = NSApp.currentEvent?.type
+            inspector.hover(card, anchor: anchor, engine: engine, settings: settings, click: true,
+                            keyboard: event == .keyDown || event == .keyUp)
         } label: {
             content().frame(maxWidth: .infinity)
                 .padding(.horizontal, 9).padding(.vertical, 8)

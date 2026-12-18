@@ -160,6 +160,33 @@ struct WindowTortureTests {
         #expect(controller.activeEventMonitorCount == 0)
     }
 
+    @Test("Keyboard activation enters the inspector without dismissing the dashboard")
+    func keyboardInspector() async throws {
+        let s = store()
+        s.update { $0 = .combined }
+        let engine = MetricsEngine(settingsStore: s)
+        engine.loadFixture(snapshot: SnapshotFixtures.nominal, history: MetricHistory(capacity: 60, sampleInterval: 3))
+        let controller = PanelController(engine: engine, settings: s)
+        let inspector = CardInspector()
+        controller.show(anchoredTo: nil, on: NSScreen.main)
+        defer { inspector.close(); controller.hide() }
+        let parent = try #require(NSApp.windows.first { $0.delegate === controller })
+        let marker = TileAnchor(frame: NSRect(x: 0, y: 0, width: 50, height: 30))
+        parent.contentView?.addSubview(marker)
+        parent.makeKey()
+        inspector.hover(.clock, anchor: marker, engine: engine, settings: s, click: true, keyboard: true)
+        let deadline = ContinuousClock.now + .seconds(2)
+        while parent.childWindows?.first == nil && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let child = try #require(parent.childWindows?.first)
+        #expect(child.isKeyWindow)
+        #expect(controller.isVisible)
+        inspector.close()
+        #expect(parent.isKeyWindow)
+        #expect(controller.isVisible)
+    }
+
     @Test("All seven dashboard inspectors stay next to their parent and close cleanly")
     func inspectorWindows() async throws {
         let s = store()
@@ -177,6 +204,9 @@ struct WindowTortureTests {
             try await Task.sleep(for: .milliseconds(35))
             let child = try #require(parent.childWindows?.first)
             #expect(child.isVisible)
+            #expect(child.canBecomeKey)
+            #expect(!child.canBecomeMain)
+            #expect(child.styleMask.contains(.nonactivatingPanel))
             #expect(child.title == card.rawValue + " details")
             #expect(parent.childWindows?.count == 1)
             #expect(inspector.selected == card)
@@ -194,6 +224,30 @@ struct WindowTortureTests {
     }
 
     #if DEBUG
+    @Test("Paused readouts repaint on appearance and highlight changes")
+    func pausedReadout() async throws {
+        let s = store()
+        s.update { $0 = .combined }
+        let engine = MetricsEngine(settingsStore: s)
+        engine.loadFixture(snapshot: SnapshotFixtures.nominal, history: MetricHistory(capacity: 60, sampleInterval: 3))
+        let status = StatusItemController(engine: engine, settings: s)
+        status.install()
+        defer { status.remove() }
+        let button = try #require(status.testButton)
+        let layer = try #require(status.testLayer)
+        button.appearance = NSAppearance(named: .darkAqua)
+        let dark = try #require(layer.contents) as AnyObject
+        button.appearance = NSAppearance(named: .aqua)
+        let light = try #require(layer.contents) as AnyObject
+        #expect(dark !== light)
+        button.highlight(true)
+        let pressed = try #require(layer.contents) as AnyObject
+        #expect(light !== pressed)
+        button.highlight(false)
+        let released = try #require(layer.contents) as AnyObject
+        #expect(pressed !== released)
+    }
+
     @Test("The status layer presents new graph pixels on successive live samples")
     func visibleReadout() async throws {
         let s = store()
@@ -237,6 +291,7 @@ struct WindowTortureTests {
         })
         #expect(abs(panel.frame.width - PanelSettings.overviewWidth) < 1)
         #expect(panel.frame.height >= 400)
+        #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
             func containsGlass(_ view: NSView) -> Bool {
                 view is NSGlassEffectView || view.subviews.contains(where: containsGlass)
@@ -244,6 +299,7 @@ struct WindowTortureTests {
             let content = try #require(panel.contentView)
             #expect(containsGlass(content))
         }
+        #endif
         controller.hide()
         #expect(controller.activeEventMonitorCount == 0)
     }

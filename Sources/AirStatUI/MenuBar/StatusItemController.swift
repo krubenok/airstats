@@ -52,6 +52,7 @@ public final class StatusItemController {
     private let settings: SettingsStore
     private var hosted: [Hosted] = []
     #if DEBUG
+    var testButton: NSStatusBarButton? { hosted.first?.item.button }
     var testLayer: CALayer? { hosted.first?.display }
     #endif
     private var layout: MenuBarItemLayout?
@@ -68,6 +69,7 @@ public final class StatusItemController {
         let item: NSStatusItem
         let content: MenuBarContentView
         let display: CALayer
+        let observations: [NSKeyValueObservation]
     }
 
     public init(engine: MetricsEngine, settings: SettingsStore) {
@@ -170,13 +172,34 @@ public final class StatusItemController {
         display.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
         display.frame = button.bounds
         button.layer?.addSublayer(display)
-        return Hosted(readout: readout, item: item, content: content, display: display)
+        // The bitmap is detached from AppKit's drawing cycle. A palette change
+        // must repaint the cached model even when sampling is paused.
+        let repaint: @MainActor () -> Void = { [weak button, weak content, weak display] in
+            guard let button, let content, let display else { return }
+            Self.paint(content, on: display, for: button)
+        }
+        var observations = [button.observe(\.effectiveAppearance) { _, _ in
+            MainActor.assumeIsolated { repaint() }
+        }]
+        // highlight(_:) invalidates the control without sending KVO for
+        // isHighlighted. Filter redraw notifications down to actual edges.
+        var highlighted = button.isHighlighted
+        observations.append(button.observe(\.needsDisplay) { button, _ in
+            MainActor.assumeIsolated {
+                guard highlighted != button.isHighlighted else { return }
+                highlighted = button.isHighlighted
+                repaint()
+            }
+        })
+        return Hosted(readout: readout, item: item, content: content, display: display,
+                      observations: observations)
     }
 
     /// Every item goes before the replacement set is reported. This avoids exposing a
     /// transient empty set while a layout rebuild is in progress.
     private func tearDownItems() {
         for entry in hosted {
+            entry.observations.forEach { $0.invalidate() }
             NSStatusBar.system.removeStatusItem(entry.item)
         }
         hosted.removeAll()
@@ -258,15 +281,19 @@ public final class StatusItemController {
             guard let button = entry.item.button else { continue }
             let length = width + 4
             if entry.item.length != length { entry.item.length = length }
-            button.effectiveAppearance.performAsCurrentDrawingAppearance {
-                if let image = entry.content.statusImage(width: width) {
-                    CATransaction.begin()
-                    CATransaction.setDisableActions(true)
-                    entry.display.contents = image
-                    CATransaction.commit()
-                }
-            }
-            entry.item.button?.setAccessibilityValue(slice.accessibilityDescription)
+            Self.paint(entry.content, on: entry.display, for: button)
+            button.setAccessibilityValue(slice.accessibilityDescription)
+        }
+    }
+
+    private static func paint(_ content: MenuBarContentView, on display: CALayer, for button: NSStatusBarButton) {
+        button.effectiveAppearance.performAsCurrentDrawingAppearance {
+            let width = content.intrinsicContentSize.width
+            guard let image = content.statusImage(width: width, highlighted: button.isHighlighted) else { return }
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            display.contents = image
+            CATransaction.commit()
         }
     }
 

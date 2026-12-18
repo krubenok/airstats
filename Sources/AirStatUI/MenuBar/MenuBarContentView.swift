@@ -409,7 +409,7 @@ public final class MenuBarContentView: NSView {
     // Rasterize once at Retina scale. AppKit can reuse the same image across
     // status item replicas without snapshotting a nested layer tree per display.
     private var raster: CGContext?
-    func statusImage(width: CGFloat) -> CGImage? {
+    func statusImage(width: CGFloat, highlighted: Bool) -> CGImage? {
         let size = CGSize(width: width, height: 20)
         if raster?.width != Int(width * 2) {
             raster = CGContext(data: nil, width: Int(width * 2), height: 40, bitsPerComponent: 8,
@@ -422,13 +422,17 @@ public final class MenuBarContentView: NSView {
         raster.clear(bounds)
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = NSGraphicsContext(cgContext: raster, flipped: false)
-        draw(bounds)
+        drawReadouts(highlighted: highlighted)
         NSGraphicsContext.restoreGraphicsState()
         guard let bitmap = raster.makeImage() else { return nil }
         return bitmap
     }
 
     public override func draw(_ dirtyRect: NSRect) {
+        drawReadouts(highlighted: (superview as? NSStatusBarButton)?.isHighlighted == true)
+    }
+
+    private func drawReadouts(highlighted: Bool) {
         guard let model, let context = NSGraphicsContext.current?.cgContext else { return }
         guard !placements.isEmpty else { return }
 
@@ -442,7 +446,7 @@ public final class MenuBarContentView: NSView {
         // Resolved once for the pass. Every item shares this palette unless it is
         // unavailable or threshold-coloured, so the common draw allocates no colours at
         // all — and this runs for the life of the session.
-        let palette = Palette(tint: foregroundColor, isStale: model.isStale)
+        let palette = Palette(tint: highlighted ? .selectedMenuItemTextColor : .labelColor, isStale: model.isStale)
 
         context.saveGState()
         context.textMatrix = .identity
@@ -450,21 +454,6 @@ public final class MenuBarContentView: NSView {
             draw(placement, palette: palette, scale: scale, context: context)
         }
         context.restoreGState()
-    }
-
-    /// The menu bar inverts its content when the item is highlighted or when the bar
-    /// itself is in the opposite appearance from the app. `labelColor` resolved against
-    /// the button's effective appearance handles every case, including a dark wallpaper
-    /// behind a light system appearance.
-    private var foregroundColor: NSColor {
-        if let button = enclosingStatusButton, button.isHighlighted {
-            return .selectedMenuItemTextColor
-        }
-        return .labelColor
-    }
-
-    private var enclosingStatusButton: NSStatusBarButton? {
-        superview as? NSStatusBarButton
     }
 
     private func draw(_ placement: Placement, palette: Palette,
