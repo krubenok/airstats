@@ -60,6 +60,10 @@ uv pip install --python dist/tools/bin/python --only-binary :all: --require-hash
 PATH="$PWD/dist/tools/bin:$PATH" Scripts/release.sh preview
 ```
 
+On a managed Mac, endpoint software can hold the temporary volume open. If
+packaging reports a busy volume, use the hosted build for DMG verification.
+The local `prepare` step works independently of volume mounting.
+
 To verify a published download, put both release files in the same directory.
 
 ```sh

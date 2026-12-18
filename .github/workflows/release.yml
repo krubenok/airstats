@@ -75,11 +75,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/combined" --jq .sha)" != "$GITHUB_SHA" ]] ||
-             [[ -n "$(git tag --points-at HEAD --list 'v20*.*.*')" ]]; then
+          tip="$(gh api "repos/$GITHUB_REPOSITORY/commits/combined" --jq .sha)"
+          tags="$(git tag --points-at HEAD --list 'v20*.*.*')"
+          if [[ "$tip" != "$GITHUB_SHA" || -n "$tags" ]]; then
             echo "Skipping superseded or already tagged commit."
           else
-            echo "version=$(Scripts/next-release-version.sh)" >> "$GITHUB_OUTPUT"
+            version="$(Scripts/next-release-version.sh)"
+            echo "version=$version" >> "$GITHUB_OUTPUT"
           fi
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: steps.version.outputs.version

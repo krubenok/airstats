@@ -181,8 +181,14 @@ struct WindowTortureTests {
             #expect(parent.childWindows?.count == 1)
             #expect(inspector.selected == card)
         }
+        // A pointer over the inspector would cancel leave(). Simulate a genuine
+        // exit, then allow for the main actor to schedule the 250 ms dismissal.
+        parent.childWindows?.first?.ignoresMouseEvents = true
         inspector.leave()
-        try await Task.sleep(for: .milliseconds(310))
+        let deadline = ContinuousClock.now + .seconds(2)
+        while inspector.selected != nil && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(25))
+        }
         #expect(inspector.selected == nil)
         #expect(parent.childWindows?.isEmpty != false)
     }

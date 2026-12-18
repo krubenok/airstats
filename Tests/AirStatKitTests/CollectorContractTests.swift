@@ -222,26 +222,16 @@ struct CollectorContractTests {
     func idleMemoryHogIsShipped() throws {
         let hog = Process()
         hog.executableURL = URL(fileURLWithPath: "/usr/bin/perl")
-        hog.arguments = ["-e", "$x = 'x' x (768 * 1024 * 1024); sleep 60"]
+        let ready = Pipe()
+        hog.standardOutput = ready
+        hog.arguments = ["-e", "$x = 'x' x (768 * 1024 * 1024); syswrite STDOUT, '1'; sleep 60"]
         try hog.run()
         defer { hog.terminate() }
 
-        let size = Int32(MemoryLayout<proc_taskinfo>.size)
-        func resident(_ pid: pid_t) -> UInt64 {
-            var info = proc_taskinfo()
-            let read = withUnsafeMutablePointer(to: &info) {
-                proc_pidinfo(pid, PROC_PIDTASKINFO, 0, $0, size)
-            }
-            return read == size ? info.pti_resident_size : 0
-        }
-        let deadline = Date().addingTimeInterval(10)
-        while resident(hog.processIdentifier) < 700 * 1024 * 1024, Date() < deadline {
-            Thread.sleep(forTimeInterval: 0.05)
-        }
-        try #require(resident(hog.processIdentifier) >= 700 * 1024 * 1024,
-                     "the hog never became resident, so the test cannot say anything")
-        // perl assigns by copy, so the pages are resident before the CPU goes quiet.
-        Thread.sleep(forTimeInterval: 0.5)
+        // RSS can pass 700 MB while perl is still copying the string. Start the
+        // baseline only after the assignment completes, even on a busy runner.
+        let signal = try ready.fileHandleForReading.read(upToCount: 1)
+        try #require(signal == Data("1".utf8), "allocation failed")
 
         let states = sample(ProcessCollector(), times: 2, interval: 0.3)
         let processes = try #require(states.last?.value)

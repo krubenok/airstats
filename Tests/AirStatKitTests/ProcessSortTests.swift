@@ -40,7 +40,7 @@ struct ProcessSortSettingTests {
 @Suite("Process power comes from the kernel's energy counter")
 struct ProcessPowerTests {
 
-    @Test("a process spinning a core draws measurable power, and nothing reads negative")
+    @Test("process power follows the kernel energy counter and never reads negative")
     func spinningProcessDrawsPower() throws {
         let spinner = Process()
         spinner.executableURL = URL(fileURLWithPath: "/usr/bin/yes")
@@ -66,7 +66,21 @@ struct ProcessPowerTests {
         let processes = try #require(last)
         let row = try #require(processes.processes.first { $0.pid == spinner.processIdentifier })
         let watts = try #require(row.powerWatts)
-        #expect(watts > 0.1, "a pinned core drew \(watts) W")
+        // Virtual Macs can return a valid rusage record with no energy data.
+        // Check the kernel independently so a broken collector cannot opt out.
+        var usage = rusage_info_v6()
+        let result = withUnsafeMutablePointer(to: &usage) {
+            $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) {
+                proc_pid_rusage(spinner.processIdentifier, RUSAGE_INFO_V6, $0)
+            }
+        }
+        try #require(result == 0)
+        if usage.ri_energy_nj == 0 {
+            #expect(row.cpuPercent > 0)
+            #expect(watts == 0)
+        } else {
+            #expect(watts > 0.1, "a pinned core drew \(watts) W")
+        }
         for row in processes.processes {
             if let watts = row.powerWatts {
                 #expect(watts.isFinite && watts >= 0, "\(row.name) drew \(watts) W")
