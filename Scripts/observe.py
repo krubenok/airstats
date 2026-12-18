@@ -30,6 +30,7 @@ out.writerow(['elapsed','status_cpu_s','windowserver_cpu_s','daemon_cpu_s','help
 initial=sample()
 for i in range(1,21):
     time.sleep(max(0,initial[0]+3*i-time.monotonic()))
+    assert pid('AirStats')==air and pid('iStat Menus Menubar')==menu, 'Menu process changed during measurement'
     out.writerow([round(x-y,7) for x,y in zip(sample(),initial)])
     sys.stdout.flush()
 assert pid('AirStats')==air and pid('iStat Menus Menubar')==menu

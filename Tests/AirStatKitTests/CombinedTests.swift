@@ -56,3 +56,33 @@ extension CombinedTests {
         }
     }
 }
+
+extension CombinedTests {
+    @MainActor @Test func repeatedHourIsTwoDistinctInstants() throws {
+        let local = try #require(TimeZone(identifier: "America/Los_Angeles"))
+        let first = try #require(ISO8601DateFormatter().date(from: "2026-11-01T08:15:00Z"))
+        let second = ClockInspector.instant(first, hours: 1)
+        let calendar = Calendar(identifier: .gregorian)
+        #expect(calendar.dateComponents(in: local, from: first).hour == 1)
+        #expect(calendar.dateComponents(in: local, from: second).hour == 1)
+        #expect(CombinedOverview.utc(first) != CombinedOverview.utc(second))
+        #expect(ClockInspector.instant(second, hours: -1) == first)
+    }
+
+    @MainActor @Test func inspectorDimensions() throws {
+        let scratch = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        for surface in [OffscreenRenderer.Surface.sensorsDetail, .clockDetail] {
+            let card: DashboardCard = surface == .sensorsDetail ? .sensors : .clock
+            for scenario in [OffscreenRenderer.Scenario.nominal, .underLoad, .degraded, .pending] {
+                let request = OffscreenRenderer.Request(surface: surface, scenario: scenario, isDark: true)
+                let file = try OffscreenRenderer.render(request, to: scratch)
+                let png = try Data(contentsOf: file)
+                let width = png[16..<20].reduce(0) { ($0 << 8) | Int($1) }
+                let height = png[20..<24].reduce(0) { ($0 << 8) | Int($1) }
+                #expect(width == Int(card.width * 2))
+                #expect(height > 40 && height < 1400)
+            }
+        }
+    }
+}

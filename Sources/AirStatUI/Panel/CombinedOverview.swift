@@ -83,7 +83,7 @@ struct CombinedOverview: View {
     static func offset(_ date: Date) -> String {
         let m = -TimeZone.current.secondsFromGMT(for: date)/60
         if m == 0 { return "Local time" }
-        let delta = abs(m)%60 == 0 ? "\(abs(m)/60) hours" : "\(abs(m)/60)h \(abs(m)%60)m"
+        let delta = abs(m) == 60 ? "1 hour" : abs(m)%60 == 0 ? "\(abs(m)/60) hours" : "\(abs(m)/60)h \(abs(m)%60)m"
         return delta + (m > 0 ? " ahead" : " behind")
     }
 

@@ -82,6 +82,21 @@ public final class NetworkCollector: MetricSource {
     /// address per network) instead of once per interface per sample.
     private var macCache: [String: (packed: UInt64, text: String)] = [:]
 
+    // Network rates still come from fresh kernel counters every sample.
+    // Route changes invalidate this separate cache on the notification queue.
+    private final class RouteChange {
+        private let lock = NSLock()
+        private var dirty = true
+        func invalidate() { lock.withLock { dirty = true } }
+        func consume() -> Bool {
+            lock.withLock {
+                defer { dirty = false }
+                return dirty
+            }
+        }
+    }
+    private var routeChange: RouteChange?
+    private var cachedPrimary: String?
     private var store: SCDynamicStore?
     private var primaryIPv4Key: CFString?
     private var primaryIPv6Key: CFString?
@@ -126,11 +141,30 @@ public final class NetworkCollector: MetricSource {
     /// and `SCNetworkInterfaceCopyAll` plus the CoreWLAN warm-up are the two most
     /// allocation-heavy calls in the collector.
     private func acquire() {
-        store = SCDynamicStoreCreate(nil, "com.airstat.network" as CFString, nil, nil)
+        closeRouteStore()
+        let route = RouteChange()
+        // The store owns only the flag. A callback already queued at shutdown
+        // can safely finish without touching the collector or the next session.
+        var context = SCDynamicStoreContext(version: 0, info: Unmanaged.passUnretained(route).toOpaque(),
+            retain: { ptr in
+                _ = Unmanaged<RouteChange>.fromOpaque(ptr).retain()
+                return ptr
+            }, release: { ptr in
+                Unmanaged<RouteChange>.fromOpaque(ptr).release()
+            }, copyDescription: nil)
+        store = SCDynamicStoreCreate(nil, "com.airstat.network" as CFString, { _, _, ptr in
+            if let ptr { Unmanaged<RouteChange>.fromOpaque(ptr).takeUnretainedValue().invalidate() }
+        }, &context)
         primaryIPv4Key = SCDynamicStoreKeyCreateNetworkGlobalEntity(
             nil, kSCDynamicStoreDomainState, kSCEntNetIPv4)
         primaryIPv6Key = SCDynamicStoreKeyCreateNetworkGlobalEntity(
             nil, kSCDynamicStoreDomainState, kSCEntNetIPv6)
+
+        if let store, let v4 = primaryIPv4Key, let v6 = primaryIPv6Key,
+           SCDynamicStoreSetNotificationKeys(store, [v4, v6] as CFArray, nil),
+           SCDynamicStoreSetDispatchQueue(store, DispatchQueue.global(qos: .utility)) {
+            routeChange = route
+        }
 
         if linkBuffer == nil {
             linkBufferSize = 16 * 1024
@@ -153,8 +187,17 @@ public final class NetworkCollector: MetricSource {
         refreshWiFi(force: true, linkIsUp: true)
     }
 
-    public func stop() {
+    private func closeRouteStore() {
+        if let store, routeChange != nil { SCDynamicStoreSetDispatchQueue(store, nil) }
+        routeChange = nil
+        cachedPrimary = nil
         store = nil
+    }
+
+    deinit { closeRouteStore() }
+
+    public func stop() {
+        closeRouteStore()
         primaryIPv4Key = nil
         primaryIPv6Key = nil
         free(linkBuffer)
@@ -216,7 +259,11 @@ public final class NetworkCollector: MetricSource {
         var ratedInterfaces = 0
         var vpnActive = false
 
-        let primaryName = primaryInterfaceName()
+        // A failed subscription or transient missing route falls back to polling.
+        if routeChange?.consume() != false || rebaseline || details || cachedPrimary == nil {
+            cachedPrimary = primaryInterfaceName()
+        }
+        let primaryName = cachedPrimary
         for link in links {
             var baseline = baselines[link.name] ?? Baselines()
             if rebaseline { baseline.reset() }

@@ -56,6 +56,7 @@ public struct HistoryChart: View {
     private let day: MinuteHistory
     private let settings: ChartSettings
     private let lineTint: Color
+    private let secondaryTint: Color?
     private let bandTint: Color
     private let height: CGFloat
     /// Nil until the user picks: the chart opens on the day once there is an hour
@@ -75,6 +76,7 @@ public struct HistoryChart: View {
                 day: MinuteHistory,
                 settings: ChartSettings,
                 tint: Color,
+                secondaryTint: Color? = nil,
                 band: Color,
                 height: CGFloat = Design.Chart.detailHeight,
                 range: Binding<HistoryRange?>) {
@@ -83,6 +85,7 @@ public struct HistoryChart: View {
         self.day = day
         self.settings = settings
         self.lineTint = tint
+        self.secondaryTint = secondaryTint
         self.bandTint = band
         self.height = height
         self._range = range
@@ -258,7 +261,7 @@ public struct HistoryChart: View {
             if window.isEmpty {
                 SwiftUI.Text(window.range == .day ? "Collecting the day…" : "Collecting samples…")
                     .font(Design.Text.micro)
-                    .foregroundStyle(Design.Palette.tertiaryText)
+                    .foregroundStyle(Design.Palette.secondaryText)
                     .accessibilityHidden(true)
             }
         }
@@ -307,7 +310,8 @@ public struct HistoryChart: View {
                                     lineWidth: Design.Space.hairline)
                     }
                     if let secondary {
-                        SecondaryLayer(plot: secondary, tint: lineTint)
+                        SecondaryLayer(plot: secondary, tint: secondaryTint ?? lineTint,
+                                       opacity: secondaryTint == nil ? 0.55 : 1)
                     }
                     BandLayer(plot: plot, lineTint: lineTint, bandTint: bandTint,
                               style: settings.style, levelsWhenSparse: window.range == .recent,
@@ -356,7 +360,7 @@ public struct HistoryChart: View {
            window.primary.maximum < window.scale.lowerBound + window.scale.span * Self.boundLabelBand {
             SwiftUI.Text(window.string(window.scale.upperBound, using: formatter))
                 .font(Design.Text.micro)
-                .foregroundStyle(Design.Palette.tertiaryText)
+                .foregroundStyle(Design.Palette.secondaryText)
                 .padding(.leading, Design.Space.xs)
                 .padding(.top, Design.Space.s)
                 .accessibilityHidden(true)
@@ -368,7 +372,7 @@ public struct HistoryChart: View {
         if !window.isEmpty && window.scale.isExplicit && window.scale.lowerBound != 0 {
             SwiftUI.Text(window.string(window.scale.lowerBound, using: formatter))
                 .font(Design.Text.micro)
-                .foregroundStyle(Design.Palette.tertiaryText)
+                .foregroundStyle(Design.Palette.secondaryText)
                 .padding(.leading, Design.Space.xs)
                 .padding(.bottom, Design.Space.xxs)
                 .accessibilityHidden(true)
@@ -401,7 +405,7 @@ public struct HistoryChart: View {
     private func axisLabel(_ text: String) -> some View {
         SwiftUI.Text(text)
             .font(Design.Text.micro)
-            .foregroundStyle(Design.Palette.tertiaryText)
+            .foregroundStyle(Design.Palette.secondaryText)
             .lineLimit(1)
             .fixedSize()
     }
@@ -415,7 +419,7 @@ public struct HistoryChart: View {
                 ForEach(Array(statisticsTiers(window).enumerated()), id: \.offset) { _, tier in
                     SwiftUI.Text(tier)
                         .font(Design.Text.micro)
-                        .foregroundStyle(Design.Palette.tertiaryText)
+                        .foregroundStyle(Design.Palette.secondaryText)
                         .lineLimit(1)
                         .fixedSize()
                 }
@@ -453,7 +457,7 @@ public struct HistoryChart: View {
         let maximum = "max \(window.string(primary.maximum, using: formatter))"
         let explained = primary.peakNote.map { "\(maximum) \($0)" } ?? maximum
         var tiers: [String]
-        if let secondary = window.secondary {
+        if let secondary = window.secondary, !secondary.isEmpty {
             let other = "\(module.secondaryGlyph) avg \(window.string(secondary.average, using: formatter))"
                 + "  max \(window.string(secondary.maximum, using: formatter))"
             let otherMax = "\(module.secondaryGlyph) max \(window.string(secondary.maximum, using: formatter))"
@@ -555,7 +559,7 @@ struct QuietSegmentedControl<Value: Hashable>: View {
         } label: {
             SwiftUI.Text(label)
                 .font(Design.Text.micro.weight(selected ? .semibold : .regular))
-                .foregroundStyle(selected ? Design.Palette.primaryText : Design.Palette.tertiaryText)
+                .foregroundStyle(selected ? Design.Palette.primaryText : Design.Palette.secondaryText)
                 .padding(.horizontal, Design.Space.s)
                 .padding(.vertical, Design.Space.hairline)
                 .background {
@@ -632,11 +636,12 @@ struct SecondaryLayer: View {
     let tint: Color
 
     static let lineWidth: CGFloat = 1
+    var opacity = 0.55
 
     var body: some View {
         if !plot.isEmpty {
             PlotShape(plot.strokeMarksPath(lineWidth: Self.lineWidth))
-                .stroke(tint.opacity(0.55), style: StrokeStyle(lineWidth: Self.lineWidth,
+                .stroke(tint.opacity(opacity), style: StrokeStyle(lineWidth: Self.lineWidth,
                                                               lineCap: .round, lineJoin: .round))
         }
     }

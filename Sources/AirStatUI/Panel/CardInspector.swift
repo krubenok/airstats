@@ -7,13 +7,21 @@ enum DashboardCard: String, CaseIterable {
     case cpu = "CPU", network = "Network", memory = "Memory", disk = "Storage"
     case sensors = "Sensors", battery = "Battery", clock = "UTC"
 
+    var width: CGFloat {
+        switch self {
+        case .network, .clock: 316
+        case .sensors: 332
+        default: 360
+        }
+    }
+
     var modules: [PanelModule] {
         switch self {
         case .cpu: [.cpu, .processes]
         case .network: []
         case .memory: [.memory]
         case .disk: [.disk]
-        case .sensors: [.thermal, .gpu]
+        case .sensors: []
         case .battery: [.battery]
         case .clock: []
         }
@@ -114,7 +122,7 @@ final class CardInspector {
             .onHover { [weak self] inside in
                 if inside { self?.stay() } else { self?.leave() }
             }
-        let width: CGFloat = card == .network ? 316 : 380
+        let width = card.width
         let host = ContentSizedHostingView(rootView: root.frame(width: width))
         panel.contentView = glassWindowBackdrop(around: host, cornerRadius: 18)
         let resize = { [weak parent, weak host, weak panel] in
@@ -166,11 +174,7 @@ struct CardDetail: View {
     let card: DashboardCard
     let engine: MetricsEngine
     let settings: SettingsStore
-    private static func utcDate(_ date: Date) -> String {
-        var style = Date.FormatStyle.dateTime.weekday(.wide).month(.wide).day().year()
-        style.timeZone = TimeZone(secondsFromGMT: 0)!
-        return style.format(date)
-    }
+    var preview = false
     private let expanded: PanelLayoutState = {
         let state = PanelLayoutState()
         state.collapsedModulesOverride = []
@@ -178,40 +182,33 @@ struct CardDetail: View {
     }()
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 9) {
-                if card == .network {
-                    NetworkInspector(engine: engine, settings: settings)
-                } else if card == .clock {
-                    TimelineView(.everyMinute) { tick in
-                        Text("Coordinated Universal Time").bold()
-                        Text(Self.utcDate(tick.date))
-                        HStack { Text("Local"); Spacer(); Text("UTC") }.foregroundStyle(.secondary)
-                        Divider()
-                        ForEach(-3...3, id: \.self) { hour in
-                            let date = tick.date.addingTimeInterval(3600 * Double(hour))
-                            HStack {
-                                Text(date, format: .dateTime.hour().minute())
-                                Spacer()
-                                Text(CombinedOverview.utc(date, weekday: true))
-                            }.foregroundStyle(hour == 0 ? Color.accentColor : .primary)
-                        }
-                    }
+        ScrollView { contents }
+            .scrollBounceBehavior(.basedOnSize)
+    }
+
+    var contents: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            switch card {
+            case .network:
+                NetworkInspector(engine: engine, settings: settings)
+            case .sensors:
+                SensorInspector(engine: engine, settings: settings)
+            case .clock:
+                if preview {
+                    ClockInspector(now: Date(timeIntervalSince1970: 1_797_578_100))
                 } else {
-                    ForEach(card.modules, id: \.self) { module in
-                        Label(module.label, systemImage: module.symbolName).font(.headline)
-                        PanelModuleView(module: module, engine: engine, settings: settings,
-                                        layout: expanded, captionColumnWidth: 0).detail
-                    }
-                    if card == .sensors, let t = engine.thermal.value {
-                        ForEach(t.sensors, id: \.id) { s in
-                            LabeledContent(s.name, value: MetricFormatter(settings: settings.settings.general).temperature(s.celsius))
-                        }
-                    }
+                    TimelineView(.everyMinute) { tick in ClockInspector(now: tick.date) }
                 }
-            }.padding(card == .network ? 9 : 16)
-        }
-        .scrollBounceBehavior(.basedOnSize)
+            default:
+                ForEach(card.modules, id: \.self) { module in
+                    VStack(alignment: .leading, spacing: 7) {
+                        InspectorTitle(module.label)
+                        PanelModuleView(module: module, engine: engine, settings: settings,
+                                        layout: expanded, captionColumnWidth: 0, inspectorTint: InstrumentInk.blue).detail
+                    }.padding(.vertical, 3).insetTile()
+                }
+            }
+        }.padding(9)
         .environment(\.metricFormatter, MetricFormatter(settings: settings.settings.general))
         .monospacedDigit()
     }

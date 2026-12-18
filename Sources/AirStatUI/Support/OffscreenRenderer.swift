@@ -13,12 +13,14 @@ import AirStatKit
 public enum OffscreenRenderer {
 
     public enum Surface: String, CaseIterable, Sendable {
-        case menuBar, panel, desktopWidget, settings, networkDetail
+        case menuBar, panel, desktopWidget, settings, networkDetail, sensorsDetail, clockDetail
 
         public var label: String {
             switch self {
             case .menuBar: return "menu-bar"
             case .panel: return "panel"
+            case .sensorsDetail: return "sensors-detail"
+            case .clockDetail: return "clock-detail"
             case .networkDetail: return "network-detail"
             case .desktopWidget: return "desktop-widget"
             case .settings: return "settings"
@@ -104,6 +106,18 @@ public enum OffscreenRenderer {
         switch request.surface {
         case .menuBar:
             return renderMenuBar(request, appearance: appearance)
+        case .sensorsDetail, .clockDetail:
+            let card: DashboardCard = request.surface == .sensorsDetail ? .sensors : .clock
+            let inspector = CardDetail(card: card, engine: PreviewEngine.make(request),
+                settings: PreviewEngine.store(request), preview: true).contents.frame(width: card.width)
+                .fixedSize(horizontal: false, vertical: true)
+                .floatingSurface(in: RoundedRectangle(cornerRadius: 18))
+                .environment(\.rendersOffscreen, true)
+                .environment(\.colorScheme, request.isDark ? .dark : .light)
+                .environment(\.displayScale, request.scale)
+            let renderer = ImageRenderer(content: inspector)
+            renderer.scale = request.scale
+            return renderer.nsImage
         case .networkDetail:
             let inspector = CardDetail(card: .network, engine: PreviewEngine.make(request),
                 settings: PreviewEngine.store(request)).frame(height: 536)

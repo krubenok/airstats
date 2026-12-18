@@ -162,6 +162,7 @@ public enum SnapshotFixtures {
                       vramUsedBytes: UInt64(Double(13_958_643_712) * utilization * 0.42),
                       vramTotalBytes: 13_958_643_712,
                       isBuiltIn: true, isRemovable: false, coreCount: 14,
+                      rendererUtilization: utilization * 0.85, tilerUtilization: utilization * 0.75,
                       hasUnifiedMemory: true)
         ], primaryDeviceID: "builtin")
     }
@@ -370,6 +371,7 @@ public enum SnapshotFixtures {
             // Unplugged two minutes in, so the live span shows the shading end.
             history.record(.batteryPlugged, t < 0.4 ? 1 : 0)
             history.record(.cpuTemperature, 44 + 14 * cpu)
+            history.record(.gpuTemperature, 37 + 10 * cpu + 3 * sin(t * Double.pi * 9))
             history.record(.fanRPM, 1_400 + 2_600 * cpu)
         }
         history.markSampleDate(referenceDate)
@@ -420,6 +422,7 @@ public enum SnapshotFixtures {
                 // curve that climbs.
                 day.record(.batteryPlugged, t >= 0.3 && t < 0.6 ? 1 : 0)
                 day.record(.cpuTemperature, 41 + 22 * sample)
+                day.record(.gpuTemperature, 37 + 12 * sample)
                 day.record(.fanRPM, sample > 0.45 ? 1_400 + 3_200 * sample : 0)
             }
             // The minutes a real day would have looked at: the spike, and the

@@ -88,3 +88,45 @@ seconds by elapsed time and multiplying by 100. The daemon is present
 even in the control, so compare status to status. WindowServer is a noisy
 system-wide measure. If a control exceeds an item window, subtracting that
 control cannot yield a credible per-item GPU ratio.
+
+## Comparing individual redraws
+
+The sensor card compares CPU and GPU temperatures, with independent
+range controls for temperature and GPU load. Scrub a plot to see values.
+The UTC card compares two clocks, including weekday rollovers. Click a
+row or step by an hour, then choose Now to return to the current time.
+Use `--render sensorsDetail clockDetail --dark --light --scale 2 --out preview`
+for synthetic previews.
+
+Run these separately with the same prerequisites as the isolation tests.
+Each command temporarily stops the two menu items and restores them on exit.
+The GPU test needs full Xcode and several GB of free space. Avoid interacting
+with the menus or changing the foreground workload while recording.
+
+```sh
+bash Scripts/cpu-isolated.sh /absolute/path/to/AirStats.app ../cpu
+bash Scripts/attribution.sh /absolute/path/to/AirStats.app ../gpu
+python3 -B Scripts/test_attribution.py
+```
+
+The CPU test checks process identity every three seconds. The Metal test
+captures 48 seconds of AirStats, 24 seconds without either status item,
+and 48 seconds of iStat, with gaps for transitions. Each phase checks the
+status processes at both boundaries. The CPU probe sleeps 10 ms between
+reads. The longest sequence of bursts at 2.75 to 3.25 second intervals
+estimates update times. CPU activity is a proxy for presentation. On a
+different update cadence the analysis may reject the run.
+
+* `phases.csv` separates active GPU time directly tagged to each app from
+  shared WindowServer time. Overlapping channels within each group count once.
+* `events.csv` compares a window beginning 15 ms before each trigger with
+  equal windows 750 ms earlier and later. The primary window is 100 ms.
+  Widths of 50 and 200 ms test sensitivity. The empty phase uses placebo
+  events every three seconds. Negative excesses indicate background variation.
+* `offsets.csv` slides the same train of 100 ms windows by 50 different
+  offsets within each phase. It drops edge events for all shifts together.
+  Adjacent shifts overlap. They show timing sensitivity and are correlated.
+
+To repeat analysis on a local capture use `python3 -B Scripts/attribution.py ../gpu`.
+Only share the three derived CSVs. The trace, XML and timestamp logs stay
+private. A missing direct GPU interval does not exclude compositor work.
