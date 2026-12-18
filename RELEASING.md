@@ -1,7 +1,8 @@
 # Combined edition releases
 
-Push to `combined` to ship. Keep `main` as the upstream default. Open pull requests
-against `combined` for CI without publishing. Only merge trusted changes to that
+Push to `combined` to ship. Open pull requests against `main` or `combined`
+for CI without publishing. Fast-forward `combined` to a reviewed merge on
+`main` to ship that commit. Only merge trusted changes to that
 branch, including changes to workflows, scripts and package dependencies.
 [Actions](https://github.com/krubenok/airstats/actions) shows each stage.
 

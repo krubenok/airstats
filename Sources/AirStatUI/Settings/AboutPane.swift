@@ -6,8 +6,6 @@ import AirStatKit
 struct AboutPane: View {
     let settings: SettingsStore
     let engine: MetricsEngine?
-    /// Absent in the offscreen renderer, which has no running app to update.
-    var updater: SoftwareUpdater?
 
     @State private var transferResult: String?
     @State private var configurationError: String?
