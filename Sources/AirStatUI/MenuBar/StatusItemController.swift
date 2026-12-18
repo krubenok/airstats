@@ -51,6 +51,9 @@ public final class StatusItemController {
     private let engine: MetricsEngine
     private let settings: SettingsStore
     private var hosted: [Hosted] = []
+    #if DEBUG
+    var testLayer: CALayer? { hosted.first?.display }
+    #endif
     private var layout: MenuBarItemLayout?
     /// The item the user last clicked. Everything anchored to "the status item" means
     /// this one, because with several of them the only sensible answer is the one the
@@ -58,22 +61,13 @@ public final class StatusItemController {
     private var activeItem: NSStatusItem?
     private var renderTask: Task<Void, Never>?
     private var lastReportedVisibility: Bool?
-    public var batchesDisplay = false {
-        didSet { lastPaint = nil; if !hosted.isEmpty { render() } }
-    }
-    public var panelOpen = false {
-        didSet { if panelOpen { lastPaint = nil; render() } }
-    }
-    private var lastPaint: ContinuousClock.Instant?
-    private var paintedRevision: UInt64?
-
-
     /// One status item and the view drawing into it. `readout` is the id of the single
     /// readout it draws, or nil for the combined item, which draws them all.
     private struct Hosted {
         let readout: UUID?
         let item: NSStatusItem
         let content: MenuBarContentView
+        let display: CALayer
     }
 
     public init(engine: MetricsEngine, settings: SettingsStore) {
@@ -169,9 +163,14 @@ public final class StatusItemController {
         button.setAccessibilityLabel(label)
 
         let content = MenuBarContentView(frame: .zero)
-        button.imagePosition = .imageOnly
-        button.imageScaling = .scaleNone
-        return Hosted(readout: readout, item: item, content: content)
+        button.wantsLayer = true
+        let display = CALayer()
+        display.contentsScale = 2
+        display.contentsGravity = .center
+        display.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
+        display.frame = button.bounds
+        button.layer?.addSublayer(display)
+        return Hosted(readout: readout, item: item, content: content, display: display)
     }
 
     /// Every item goes before the replacement set is reported. This avoids exposing a
@@ -248,17 +247,6 @@ public final class StatusItemController {
         // takes effect on the same pass that redraws the numbers under it.
         syncLayout()
         guard !hosted.isEmpty else { return }
-        // Preserve every sample in the history. Only presentation is batched.
-        // Keep setup, unavailable readings and wake transitions responsive.
-        let now = ContinuousClock.now
-        let ready = engine.history[.cpuTotal].count >= 2 &&
-                    engine.history[.gpuUtilization].count >= 2 &&
-                    engine.network.value != nil && engine.cpu.value != nil &&
-                    engine.gpu.value != nil && !engine.isStale
-        if batchesDisplay, !panelOpen, ready, paintedRevision == settings.revision,
-           let lastPaint, now - lastPaint < .seconds(29) { return }
-        lastPaint = ready ? now : nil
-        paintedRevision = settings.revision
         let model = MenuBarRenderModel(snapshot: engine.snapshot,
                                        history: engine.history,
                                        settings: settings.settings,
@@ -271,7 +259,12 @@ public final class StatusItemController {
             let length = width + 4
             if entry.item.length != length { entry.item.length = length }
             button.effectiveAppearance.performAsCurrentDrawingAppearance {
-                button.image = entry.content.statusImage(width: width)
+                if let image = entry.content.statusImage(width: width) {
+                    CATransaction.begin()
+                    CATransaction.setDisableActions(true)
+                    entry.display.contents = image
+                    CATransaction.commit()
+                }
             }
             entry.item.button?.setAccessibilityValue(slice.accessibilityDescription)
         }

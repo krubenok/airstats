@@ -9,55 +9,97 @@ struct CombinedOverview: View {
     private let pink = Color(red: 0.969, green: 0.31, blue: 0.62)
     private let blue = Color(red: 0.08, green: 0.52, blue: 1)
 
+    @Environment(\.rendersOffscreen) private var preview
+    @State private var inspector = CardInspector()
+    @State private var clocks = ChipClocks()
+    private func tile<V: View>(_ card: DashboardCard, @ViewBuilder _ content: @escaping () -> V) -> some View {
+        DashboardTile(card: card, inspector: inspector, engine: engine, settings: settings, content: content)
+    }
+
     var body: some View {
         VStack(spacing: 7) {
-            cores.tile()
-            bandwidth.tile()
-            HStack {
-                dial("Pressure", engine.memory.value?.pressureFraction)
-                Divider().frame(height: 42)
-                dial("Memory", engine.memory.value?.usedFraction, composition: engine.memory.value)
-            }.tile()
-            storage.tile()
-            sensors.tile()
-            if let p = engine.power.value, p.hasBattery {
+            tile(.cpu) { cores }
+            tile(.network) { networkGraph(expanded: false) }
+            tile(.memory) {
                 HStack {
-                    Image(systemName: p.isCharging ? "battery.100.bolt" : "battery.\(Int(((p.percentage ?? 0) / 25).rounded()) * 25)")
-                    Text(p.isCharging ? "Charging" : p.isPluggedIn ? "Power adapter" : "Battery")
-                    Spacer()
-                    Text(p.percentage.map { format.percentValue($0) } ?? "—").bold()
-                }.tile()
-            }
-            TimelineView(.everyMinute) { time in
-                HStack {
-                    Image(systemName: "globe")
-                    Text("UTC")
-                    Spacer()
-                    Text(time.date, format: .dateTime.hour().minute())
-                        .environment(\.timeZone, TimeZone(secondsFromGMT: 0)!)
-                        .bold()
+                    dial("Pressure", engine.memory.value?.pressureFraction)
+                    dial("Memory", engine.memory.value?.usedFraction, composition: engine.memory.value)
                 }
-            }.tile()
+            }
+            tile(.disk) { storage }
+            tile(.sensors) { sensors }
+            if let p = engine.power.value, p.hasBattery {
+                tile(.battery) {
+                    VStack(spacing: 4) {
+                        HStack {
+                            Text("BATTERY").foregroundStyle(.secondary)
+                            Spacer()
+                            if p.isCharging, let toFull = p.timeToFull { Text(format.duration(toFull) + " to full") }
+                            else if !p.isPluggedIn, let time = p.timeToEmpty { Text(format.duration(time) + " remaining") }
+                            else { Text(p.isPluggedIn ? "Power adapter" : "Battery power") }
+                        }.font(.system(size: 11, weight: .medium))
+                        ProgressView(value: p.percentage ?? 0, total: 100).tint(blue)
+                            .help(p.percentage.map { format.percentValue($0) } ?? "—")
+                    }
+                }
+            }
+            tile(.clock) {
+                TimelineView(.everyMinute) { time in
+                    HStack {
+                        VStack(alignment: .leading) {
+                            Text("UTC")
+                            Text(Self.offset(time.date)).foregroundStyle(.secondary)
+                        }.font(.system(size: 12))
+                        Spacer()
+                        Text(Self.utc(time.date))
+                            .font(.system(size: 23, weight: .light))
+                    }
+                }
+            }
         }
-        .font(.system(size: 13, weight: .medium))
+        .font(.system(size: 12, weight: .medium))
         .monospacedDigit()
-        .padding(.horizontal, 10)
-        .padding(.top, 5)
+        .padding(.horizontal, 8)
+        .padding(.top, 4)
+        .onDisappear { inspector.close(); engine.setOverviewVisible(false) }
+        .task {
+            guard !preview else { return }
+            engine.setOverviewVisible(true)
+            let source = ClockSampler()
+            while !Task.isCancelled {
+                clocks = await source.read()
+                try? await Task.sleep(for: .seconds(3))
+            }
+        }
+    }
+
+    static func utc(_ date: Date, weekday: Bool = false) -> String {
+        var style = Date.FormatStyle.dateTime.hour().minute()
+        if weekday { style = style.weekday() }
+        style.timeZone = TimeZone(secondsFromGMT: 0)!
+        return style.format(date)
+    }
+
+    static func offset(_ date: Date) -> String {
+        let m = -TimeZone.current.secondsFromGMT(for: date)/60
+        if m == 0 { return "Local time" }
+        let delta = abs(m)%60 == 0 ? "\(abs(m)/60) hours" : "\(abs(m)/60)h \(abs(m)%60)m"
+        return delta + (m > 0 ? " ahead" : " behind")
     }
 
     private var cores: some View {
         let cpu = engine.cpu.value
         return VStack(spacing: 5) {
-            HStack(spacing: 4) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 5), count: 8), spacing: 4) {
                 if let cpu {
                     ForEach(cpu.perCore.indices, id: \.self) { i in
                         let efficient = cpu.coreKinds.indices.contains(i) && cpu.coreKinds[i] == .efficiency
                         ring(cpu.perCore[i].busy, efficient ? pink : blue, width: 3)
-                            .aspectRatio(1, contentMode: .fit)
+                            .frame(width: 27, height: 27)
                             .help("Core \(i + 1) · \(format.percent(cpu.perCore[i].busy))")
                     }
                 }
-            }.frame(height: 19)
+            }.frame(minHeight: 58)
             row("Efficiency cores", cpu?.efficiencyBusy, pink)
             row("Performance cores", cpu?.performanceBusy, blue)
         }
@@ -72,7 +114,7 @@ struct CombinedOverview: View {
         }
     }
 
-    private var bandwidth: some View {
+    func networkGraph(expanded: Bool) -> some View {
         let n = engine.network.value
         let up = engine.history.values(.networkUpload).suffix(80)
         let down = engine.history.values(.networkDownload).suffix(80)
@@ -93,14 +135,21 @@ struct CombinedOverview: View {
                     }
                     ctx.fill(bars, with: .color(color))
                 }
-            }.frame(height: 44)
+            }.frame(height: expanded ? 78 : 43)
+            if expanded {
+                HStack {
+                    Text("Upload " + format.networkRate(Double(up.max() ?? 0)))
+                    Spacer()
+                    Text("Download " + format.networkRate(Double(down.max() ?? 0)))
+                }.font(.caption).foregroundStyle(.secondary).help("Peak rates over the visible interval")
+            }
         }
     }
 
     private func rate(_ title: String, _ value: Double?, _ color: Color) -> some View {
         VStack(spacing: 1) {
             Text(value.map { format.networkRate($0) } ?? "—").font(.system(size: 17, weight: .semibold))
-            Text(title).font(.caption).foregroundStyle(color)
+            HStack(spacing: 3) { Circle().fill(color).frame(width: 8, height: 8); Text(title).font(.caption).foregroundStyle(.secondary) }
         }.frame(maxWidth: .infinity)
     }
 
@@ -113,8 +162,8 @@ struct CombinedOverview: View {
     }
 
     private func dial(_ title: String, _ value: Double?, text: String? = nil,
-                      composition: MemorySnapshot? = nil) -> some View {
-        let size: CGFloat = text == nil ? 89 : 76
+                      clock: Double? = nil, composition: MemorySnapshot? = nil) -> some View {
+        let size: CGFloat = text == nil ? 96 : 78
         return ZStack {
             ring(value ?? 0, blue, width: 4)
             if let m = composition, m.totalBytes > 0 {
@@ -127,7 +176,8 @@ struct CombinedOverview: View {
             VStack(spacing: 1) {
                 Text(text ?? value.map { format.percent($0) } ?? "—")
                     .font(.system(size: text == nil ? 21 : 15, weight: .semibold, design: .rounded))
-                Text(title).font(.caption2).foregroundStyle(.secondary)
+                Text(title.uppercased()).font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary)
+                if let clock { Text(String(format: "%.2f GHz", clock)).font(.system(size: 10)).foregroundStyle(.secondary) }
             }
         }.frame(width: size, height: size).frame(maxWidth: .infinity)
     }
@@ -135,7 +185,8 @@ struct CombinedOverview: View {
     private var storage: some View {
         let v = engine.disk.value?.rootVolume
         return HStack {
-            ring(v?.usedFraction ?? 0, blue, width: 3).frame(width: 30, height: 30)
+            ring(v?.usedFraction ?? 0, blue, width: 2).frame(width: 28, height: 28)
+                .overlay(Text(v.map { String(Int(($0.usedFraction * 100).rounded())) } ?? "—").font(.system(size: 10)))
             VStack(alignment: .leading, spacing: 2) {
                 Text(v?.name ?? "Startup disk").foregroundStyle(.secondary)
                 Text(v.map { format.storage($0.availableBytes) + " available" } ?? "—")
@@ -154,18 +205,9 @@ struct CombinedOverview: View {
         let t = engine.thermal.value
         let fan = t?.fans.compactMap(\.loadFraction).max()
         return HStack {
-            dial("CPU", t?.cpuCelsius.map { $0/100 }, text: format.temperature(t?.cpuCelsius))
-            dial("GPU", t?.gpuCelsius.map { $0/100 }, text: format.temperature(t?.gpuCelsius))
+            dial("CPU", t?.cpuCelsius.map { $0/100 }, text: format.temperature(t?.cpuCelsius), clock: clocks.cpu)
+            dial("GPU", t?.gpuCelsius.map { $0/100 }, text: format.temperature(t?.gpuCelsius), clock: clocks.gpu)
             dial("Fans", fan, text: fan.map { format.percent($0) } ?? format.rpm(t?.fans.first?.currentRPM))
         }
-    }
-}
-
-private extension View {
-    func tile() -> some View {
-        let shape = RoundedRectangle(cornerRadius: 15, style: .continuous)
-        return padding(.horizontal, 13).padding(.vertical, 9)
-            .background(.primary.opacity(0.045), in: shape)
-            .overlay(shape.strokeBorder(.primary.opacity(0.075)))
     }
 }

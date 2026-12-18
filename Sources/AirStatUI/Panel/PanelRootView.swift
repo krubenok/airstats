@@ -138,7 +138,7 @@ public struct PanelRootView: View {
         // Past it the controller caps the window and the list scrolls under a footer
         // that stays on screen.
         .frame(maxHeight: .infinity, alignment: .top)
-        .frame(width: PanelSettings.width)
+        .frame(width: overview ? PanelSettings.overviewWidth : PanelSettings.width)
         .environment(\.metricFormatter, MetricFormatter(settings: settings.settings.general))
     }
 

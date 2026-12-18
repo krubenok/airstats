@@ -4,6 +4,7 @@ extension Settings {
     public static var combined: Settings {
         var s = Settings()
         s.panel.startsWithOverview = true
+        s.panel.showsHistoryChart = true
         s.general.updateInterval = 3
         s.general.launchAtLogin = false
         s.general.fetchesPublicIP = false

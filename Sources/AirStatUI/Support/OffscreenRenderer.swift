@@ -13,12 +13,13 @@ import AirStatKit
 public enum OffscreenRenderer {
 
     public enum Surface: String, CaseIterable, Sendable {
-        case menuBar, panel, desktopWidget, settings
+        case menuBar, panel, desktopWidget, settings, networkDetail
 
         public var label: String {
             switch self {
             case .menuBar: return "menu-bar"
             case .panel: return "panel"
+            case .networkDetail: return "network-detail"
             case .desktopWidget: return "desktop-widget"
             case .settings: return "settings"
             }
@@ -103,9 +104,15 @@ public enum OffscreenRenderer {
         switch request.surface {
         case .menuBar:
             return renderMenuBar(request, appearance: appearance)
+        case .networkDetail:
+            let inspector = CardDetail(card: .network, engine: PreviewEngine.make(request),
+                settings: PreviewEngine.store(request)).frame(height: 536)
+                .floatingSurface(in: RoundedRectangle(cornerRadius: 18))
+                .environment(\.rendersOffscreen, true)
+            return renderHosted(inspector, appearance: appearance, width: 316, scale: request.scale)
         case .panel:
             return renderHosted(PanelPreviewHost(request: request), appearance: appearance,
-                                width: PanelSettings.width, scale: request.scale)
+                                width: request.settings.panel.startsWithOverview ? PanelSettings.overviewWidth : PanelSettings.width, scale: request.scale)
         case .desktopWidget:
             return renderHosted(DesktopWidgetPreviewHost(request: request), appearance: appearance,
                                 width: request.settings.desktopWidget.width, scale: request.scale)
@@ -333,7 +340,13 @@ enum PreviewEngine {
         let key = cacheKey(request)
         if let existing = engineCache[key] { return existing }
         let engine = MetricsEngine(settingsStore: store(request))
-        engine.loadFixture(snapshot: request.scenario.snapshot,
+        var snapshot = request.scenario.snapshot
+        if request.settings.panel.startsWithOverview, var cpu = snapshot.cpu.value, cpu.perCore.count == 11 {
+            cpu.perCore += Array(cpu.perCore.suffix(5))
+            cpu.coreKinds = Array(repeating: .efficiency, count: 4) + Array(repeating: .performance, count: 12)
+            snapshot.cpu = .value(cpu)
+        }
+        engine.loadFixture(snapshot: snapshot,
                            history: request.withoutHistory ? MetricHistory() : request.scenario.history,
                            dayHistory: request.withoutHistory ? MinuteHistory()
                                : request.scenario.dayHistory(collectedMinutes: request.collectedMinutes))

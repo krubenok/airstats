@@ -389,6 +389,7 @@ public struct PanelSettings: Sendable, Codable, Equatable {
     /// columns and a process name room beside its icon, and still leaves the panel
     /// narrower than the narrowest MacBook screen at any status item position.
     public static let width: Double = 380
+    public static let overviewWidth: Double = 312
     /// Previously `processRowCount`.
     public static let processRowCount = 5
     /// The ways Top Processes can rank. Memory is left out because the Memory module

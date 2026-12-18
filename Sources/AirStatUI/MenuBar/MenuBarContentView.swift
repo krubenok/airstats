@@ -409,7 +409,7 @@ public final class MenuBarContentView: NSView {
     // Rasterize once at Retina scale. AppKit can reuse the same image across
     // status item replicas without snapshotting a nested layer tree per display.
     private var raster: CGContext?
-    func statusImage(width: CGFloat) -> NSImage? {
+    func statusImage(width: CGFloat) -> CGImage? {
         let size = CGSize(width: width, height: 20)
         if raster?.width != Int(width * 2) {
             raster = CGContext(data: nil, width: Int(width * 2), height: 40, bitsPerComponent: 8,
@@ -425,7 +425,7 @@ public final class MenuBarContentView: NSView {
         draw(bounds)
         NSGraphicsContext.restoreGraphicsState()
         guard let bitmap = raster.makeImage() else { return nil }
-        return NSImage(cgImage: bitmap, size: size)
+        return bitmap
     }
 
     public override func draw(_ dirtyRect: NSRect) {
@@ -1018,16 +1018,25 @@ public final class MenuBarContentView: NSView {
             let step = 2 / scale
             let samples = item.primary.series
             let efficiency = item.primary.efficiency
-            for i in 0..<min(samples.count, Int(inner.width / step)) {
+            let count = min(samples.count, Int(inner.width / step))
+            var totals: [CGRect] = []
+            var base: [CGRect] = []
+            totals.reserveCapacity(count)
+            base.reserveCapacity(min(count, efficiency.count))
+            for i in 0..<count {
                 let h = (CGFloat(samples[samples.count - 1 - i]) * inner.height * scale).rounded() / scale
                 let x = inner.maxX - CGFloat(i+1) * step
-                context.setFillColor(color.cgColor)
-                context.fill(CGRect(x: x, y: inner.minY, width: step, height: h))
+                totals.append(CGRect(x: x, y: inner.minY, width: step, height: h))
                 if i < efficiency.count {
                     let e = min(h, CGFloat(efficiency[efficiency.count-1-i]) * inner.height)
-                    context.setFillColor(NSColor.systemBlue.cgColor)
-                    context.fill(CGRect(x: x, y: inner.minY, width: step, height: e))
+                    base.append(CGRect(x: x, y: inner.minY, width: step, height: (e * scale).rounded() / scale))
                 }
+            }
+            context.setFillColor(color.cgColor)
+            context.fill(totals)
+            if !base.isEmpty {
+                context.setFillColor(NSColor.systemBlue.cgColor)
+                context.fill(base)
             }
             context.restoreGState()
             return
