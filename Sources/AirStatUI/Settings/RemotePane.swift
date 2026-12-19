@@ -3,28 +3,22 @@ import AppKit
 import SwiftUI
 
 /// Sharing is a per-device opt-in. Importing another computer's configuration
-/// must never start a listener. The pipe also closes if the app crashes.
+/// must never start a listener.
 @MainActor @Observable
 public final class RemoteSharing {
     public static let shared = RemoteSharing()
     private let key = "AirStats.shareOnThisMac"
-    private var child: Process?
-    private var lifetime: Pipe?
+    private var server: RemoteServer?
     private(set) var error: String?
-    private(set) var ready = false
-    var enabled: Bool { child != nil }
+    var enabled: Bool { server != nil }
 
     public func resume() {
         if UserDefaults.standard.bool(forKey: key) { setEnabled(true) }
     }
 
     public func stop() {
-        let process = child
-        child = nil
-        ready = false
-        try? lifetime?.fileHandleForWriting.close()
-        lifetime = nil
-        if process?.isRunning == true { process?.terminate() }
+        server?.stop()
+        server = nil
     }
 
     func setEnabled(_ value: Bool) {
@@ -34,34 +28,22 @@ public final class RemoteSharing {
             stop()
             return
         }
-        guard child == nil else { return }
-        let process = Process()
-        process.executableURL = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/airstats-agent")
-        process.arguments = ["--parent-pipe"]
-        let input = Pipe(), output = Pipe()
-        process.standardInput = input
-        process.standardOutput = output
-        process.terminationHandler = { [weak self] ended in
-            Task { @MainActor in
-                guard let self, self.child === ended else { return }
-                self.setEnabled(false)
-                self.error = "Sharing stopped. Check whether another agent is using port 9473."
-            }
-        }
+        guard server == nil else { return }
         do {
-            try process.run()
-            child = process
-            lifetime = input
-            let reader = output.fileHandleForReading
-            Task { [weak self] in
-                let message = await Task.detached { reader.availableData }.value
-                guard let self, self.child === process, !message.isEmpty else { return }
-                self.ready = true
-                UserDefaults.standard.set(true, forKey: self.key)
-            }
+            guard let core = RemoteServer.bundled else { throw RemoteServer.Failure.missingLibrary }
+            try core.start()
+            server = core
+            UserDefaults.standard.set(true, forKey: key)
         } catch {
             UserDefaults.standard.removeObject(forKey: key)
-            self.error = "Couldn’t start the agent. Use the bundled AirStats app to enable sharing."
+            switch error {
+            case RemoteServer.Failure.portInUse:
+                self.error = "Port 9473 is in use. Stop the other agent and try again."
+            case RemoteServer.Failure.missingLibrary:
+                self.error = "Couldn’t load the monitoring library. Use the bundled AirStats app."
+            default:
+                self.error = "Couldn’t start sharing. Turn sharing on again to retry."
+            }
         }
     }
 }
@@ -107,7 +89,7 @@ struct RemotePane: View {
                 Toggle("Share this Mac’s readings", isOn: Binding(get: { sharing.enabled }, set: sharing.setEnabled))
                 if let error = sharing.error { SettingsCaution(error) }
                 if sharing.enabled {
-                    Label(sharing.ready ? "Listening on 127.0.0.1:9473" : "Starting…", systemImage: "antenna.radiowaves.left.and.right")
+                    Label("Listening on 127.0.0.1:9473", systemImage: "antenna.radiowaves.left.and.right")
                     Text("Run this command on this Mac to make readings available over your tailnet.")
                     HStack {
                         Text(RemoteHost.serveCommand).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
@@ -120,7 +102,7 @@ struct RemotePane: View {
                     }
                 }
             } header: { Text("This Mac") } footer: {
-                Text("Shares CPU, memory, disk usage and uptime with local users and anyone your tailnet permits on port 9474. Turning this off stops the agent. The Tailscale Serve configuration stays in place.")
+                Text("Shares CPU, memory, disk usage and uptime with local users and anyone your tailnet permits on port 9474. Turning this off stops the listener. The Tailscale Serve configuration stays in place.")
             }
             Link("Tailscale Serve setup", destination: URL(string: "https://tailscale.com/docs/features/tailscale-serve")!)
         }.settingsFormStyle()

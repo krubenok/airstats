@@ -1,12 +1,12 @@
 # Remote monitoring
 
-AirStats can watch up to 12 machines from the menu panel. Each machine runs the same small agent. The Mac app can watch other machines while sharing its own readings. Headless installations need no Mac, desktop session, database or cloud account beyond your existing tailnet.
+AirStats can watch up to 12 machines from the menu panel. The standalone agent and Mac app share one Rust monitoring core. The Mac app can watch other machines while sharing its own readings. Headless installations need no Mac, desktop session, database or cloud account beyond your existing tailnet.
 
 ## Set up a machine
 
 1. Start the agent on the machine to be monitored. Choose **one** method.
-   - **Mac desktop** — In the bundled app, open **Settings → Remote → Share this Mac’s readings**. Sharing is off by default and stays local to this Mac. The agent exits with AirStats.
-   - **Headless** — Run the standalone executable for your OS and architecture. It runs in the foreground as an ordinary user. On Linux, make the downloaded binary executable with `chmod +x airstats-agent-linux-amd64` or its arm64 equivalent. On macOS, the standalone executable is also in `AirStats.app/Contents/Helpers/airstats-agent`. On Windows, run the corresponding .exe from PowerShell. A service manager can keep it running after logout.
+   - **Mac desktop** — In the bundled app, open **Settings → Remote → Share this Mac’s readings**. Sharing is off by default and stays local to this Mac. Sharing runs inside AirStats. Turning it off releases the listener, connections, cache and worker thread. The local Swift dashboard keeps its existing collectors.
+   - **Headless** — Run the standalone executable for your OS and architecture. It runs in the foreground as an ordinary user. On Linux, make the downloaded binary executable with `chmod +x airstats-agent-linux-amd64` or its arm64 equivalent. For a headless Mac use the separate `airstats-agent-macos-universal` binary. On Windows, run the corresponding .exe from PowerShell. A service manager can keep it running after logout.
 2. Check that your [tailnet policy](https://tailscale.com/docs/features/tailscale-serve) limits TCP 9474 on this machine to the intended viewers. Check `tailscale serve status` before using the port. Enable MagicDNS and HTTPS in your tailnet if necessary. On the monitored machine, run the following [Serve command](https://tailscale.com/docs/reference/tailscale-cli/serve) and follow any prompts.
 
    ```sh
@@ -36,12 +36,22 @@ When retiring a host, remove the dedicated Serve route with `tailscale serve --h
 
 ## Resource use and readings
 
-The agent sleeps between requests. It shares a two-second cache among clients. After 30 seconds idle the next request measures CPU over 200 milliseconds. Otherwise it measures between reads. The viewer waits ten seconds between successful requests while the panel is open. Testing a connection performs one request. The server can still answer when the Mac is locked and awake.
+The single-threaded Rust server waits for requests without a sampling timer. It shares a two-second cache among clients. After 30 seconds idle the next request measures CPU over 200 milliseconds. Otherwise it measures between reads. The viewer waits ten seconds between successful requests while the panel is open. Testing a connection performs one request. The server can still answer when the Mac is locked and awake.
 
 Version 1 returns `os`, `uptime` in seconds, and fractions from 0 through 1 for `cpu`, `memory` and `disk`. Missing fields display a dash. CPU uses aggregate system counters. Windows systems with more than 64 logical processors may report just the calling processor group. Memory is an estimate based on available physical RAM on Windows, MemAvailable on Linux, and free plus inactive pages on macOS. It can differ from the local dashboard. Disk usage is based on space available to the agent on the root or Windows system volume. Run on the host for host readings. Container namespaces can change what is measured.
 
 ## Build
 
-Go 1.23 or later is required. The agent uses only the standard library and native OS interfaces. On macOS, install Xcode command line tools for the Mach calls. Run `go test ./...` and `go build -trimpath -o airstats-agent .` from Agent, adding .exe to the output name on Windows. From the repository root, `Scripts/build-agents.sh` cross-compiles Linux and Windows executables for x86-64 and arm64 into dist/agents. `Scripts/build.sh release` builds a universal Mac app with the helper. A plain SwiftPM build supports viewing, but lacks the bundled helper.
+Use stable Rust with Cargo and the checked-in lockfile. On macOS install Xcode command line tools for the Mach APIs. From the repository root, run `cargo test --locked --manifest-path Agent/Cargo.toml` and `cargo build --locked --release --manifest-path Agent/Cargo.toml` for a native build. The standalone binary is `Agent/target/release/airstats-agent` (add .exe on Windows).
+
+To build the distribution files for both x86-64 and ARM64, install the targets for the build host and run `Scripts/build-agents.sh` from Bash. Output goes to `dist/agents`.
+
+| Host | Target setup |
+| --- | --- |
+| macOS | `rustup target add aarch64-apple-darwin x86_64-apple-darwin` |
+| Linux | `rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl` |
+| Windows with Visual Studio C++ build tools for both architectures | `rustup target add x86_64-pc-windows-msvc aarch64-pc-windows-msvc` |
+
+On macOS, `Scripts/build.sh release` bundles and signs a universal library in Contents/Frameworks. No agent process is launched. A plain SwiftPM build supports viewing only. Run the [benchmark](BENCHMARK.md) to compare CPU and memory with the former Go implementation.
 
 For unattended Linux operation, copy the appropriate executable to /usr/local/bin/airstats-agent and install [the example unit](airstats-agent.service) in /etc/systemd/system. Run `sudo systemctl daemon-reload` and `sudo systemctl enable --now airstats-agent`. Windows Task Scheduler can run the console program at startup under a dedicated account. For headless macOS use a launchd job with the absolute path to the standalone agent and no arguments.

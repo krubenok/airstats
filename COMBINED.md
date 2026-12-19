@@ -10,7 +10,7 @@ modules and process lists. Use Settings to customize the item.
 The first launch uses a 3 second sample interval. Launch at login and public IP
 lookup default to off. Updates come from GitHub Releases.
 
-Open **Settings → Remote** to [monitor Linux, Windows and macOS machines over a tailnet](Agent/README.md). The optional sharing agent requires Go 1.23 or later to build.
+Open **Settings → Remote** to [monitor Linux, Windows and macOS machines over a tailnet](Agent/README.md). The app loads its Rust monitoring library only when sharing is enabled. The same core runs as a standalone agent on headless machines.
 
 ## Configuration
 

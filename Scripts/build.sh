@@ -92,18 +92,16 @@ fi
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Frameworks"
 cp "$MERGE_TMP/AirStats" "$APP/Contents/MacOS/AirStats"
-# A separate executable keeps the Go runtime out of the menu bar process.
-mkdir -p "$APP/Contents/Helpers"
-for arch in arm64 amd64; do
-  cpu="$arch"
-  if [ "$arch" = amd64 ]; then cpu=x86_64; fi
-  (cd Agent && GOARCH="$arch" CGO_ENABLED=1 CGO_CFLAGS="-arch $cpu" CGO_LDFLAGS="-arch $cpu" \
-    MACOSX_DEPLOYMENT_TARGET=14.0 go build -trimpath -ldflags="-s -w" -o "$MERGE_TMP/agent-$arch" .)
+# Load the same Rust core as the headless agent only when sharing is enabled.
+# Explicit target-dir also works with redirected global Cargo build caches.
+rust_dir="$ROOT/Agent/target"
+for arch in aarch64 x86_64; do
+  MACOSX_DEPLOYMENT_TARGET=14.0 cargo rustc --locked --release --lib --crate-type cdylib \
+    --manifest-path Agent/Cargo.toml --target-dir "$rust_dir" --target "$arch-apple-darwin"
 done
-helper="$APP/Contents/Helpers/airstats-agent"
-lipo -create "$MERGE_TMP/agent-arm64" "$MERGE_TMP/agent-amd64" -output "$helper"
-chmod +x "$helper"
-codesign --force --sign - --timestamp=none "$helper"
+core="$APP/Contents/Frameworks/libairstats_agent.dylib"
+lipo -create "$rust_dir"/{aarch64,x86_64}-apple-darwin/release/libairstats_agent.dylib -output "$core"
+codesign --force --sign - --timestamp=none "$core"
 
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 printf 'APPL????' > "$APP/Contents/PkgInfo"

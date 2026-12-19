@@ -50,7 +50,7 @@ sign_app() {
   "${sign[@]}" "$nested/Autoupdate"
   "${sign[@]}" "$nested/Updater.app"
   "${sign[@]}" "$framework"
-  "${sign[@]}" "$APP/Contents/Helpers/airstats-agent"
+  "${sign[@]}" "$APP/Contents/Frameworks/libairstats_agent.dylib"
   "${sign[@]}" "$APP"
   verify_app "$APP"
   ditto -c -k --keepParent "$APP" "$DIST/notarize.zip"

@@ -1,35 +1,31 @@
-// Compile together with Sources/AirStatKit/Core/Remote.swift. Uses the packaged
-// helper and real URLSession to check the Go/Swift contract without a tailnet.
+// Compile with Remote.swift and RemoteServer.swift to exercise the packaged
+// Rust library in the Swift process, including port ownership across restarts.
 import Foundation
 
 @main
 struct AgentSmoke {
-    enum Failure: Error { case startup, response, shutdown }
+    enum Failure: Error { case library, duplicate, response }
 
-    static func main() async throws {
-        let process = Process()
-        let input = Pipe(), output = Pipe()
-        process.executableURL = URL(fileURLWithPath: CommandLine.arguments[1])
-        process.arguments = ["--parent-pipe"]
-        process.standardInput = input
-        process.standardOutput = output
-        try process.run()
-        defer { if process.isRunning { process.terminate() } }
-        guard !output.fileHandleForReading.availableData.isEmpty else { throw Failure.startup }
+    @MainActor static func main() async throws {
+        guard let server = RemoteServer(library: URL(fileURLWithPath: CommandLine.arguments[1]))
+        else { throw Failure.library }
 
-        var request = URLRequest(url: URL(string: "http://127.0.0.1:9473/v1/stats")!, timeoutInterval: 3)
-        request.setValue("1", forHTTPHeaderField: "X-AirStats")
-        let (data, response) = try await URLSession.shared.data(for: request)
-        let reading = try RemoteReading.decode(data)
-        guard (response as? HTTPURLResponse)?.statusCode == 200, response.mimeType == "application/json",
-              reading.os == .darwin, reading.cpu != nil, reading.memory != nil,
-              reading.disk != nil, reading.uptime != nil else { throw Failure.response }
+        for _ in 0..<3 {
+            try server.start()
+            defer { server.stop() }
+            do {
+                try server.start()
+                throw Failure.duplicate
+            } catch RemoteServer.Failure.portInUse {}
 
-        try input.fileHandleForWriting.close()
-        for _ in 0..<40 where process.isRunning {
-            try await Task.sleep(for: .milliseconds(50))
+            var request = URLRequest(url: URL(string: "http://127.0.0.1:9473/v1/stats")!, timeoutInterval: 3)
+            request.setValue("1", forHTTPHeaderField: "X-AirStats")
+            let (data, response) = try await URLSession.shared.data(for: request)
+            let reading = try RemoteReading.decode(data)
+            guard (response as? HTTPURLResponse)?.statusCode == 200, response.mimeType == "application/json",
+                  reading.os == .darwin, reading.cpu != nil, reading.memory != nil,
+                  reading.disk != nil, reading.uptime != nil else { throw Failure.response }
         }
-        guard !process.isRunning, process.terminationStatus == 0 else { throw Failure.shutdown }
-        print("Packaged agent returned a valid snapshot and exited with its parent pipe.")
+        print("Three in-process start, read and stop cycles passed.")
     }
 }

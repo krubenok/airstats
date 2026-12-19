@@ -18,7 +18,7 @@ disk, battery, temperature, process and host statistics from the kernel and show
 three places: the menu bar itself, a panel that drops down when you click the status item,
 and a desktop widget you can leave on screen.
 
-Open **Settings → Remote** to [monitor Linux, Windows and macOS machines over a tailnet](Agent/README.md). The optional sharing agent requires Go 1.23 or later to build.
+Open **Settings → Remote** to [monitor Linux, Windows and macOS machines over a tailnet](Agent/README.md). The app loads its Rust monitoring library only when sharing is enabled. The same core runs as a standalone agent on headless machines.
 
 It is built to be genuinely light. A menu bar monitor runs all day, every day, so AirStats
 holds a few megabytes and a fraction of a percent of one core rather than the tens of
@@ -53,12 +53,14 @@ macOS build environments may work, but have not been verified. The macOS 26 SDK 
 Liquid Glass; builds with an earlier SDK use AirStats' existing material and sheen fallback.
 
 ```sh
+# Install stable Rust with rustup, then add both macOS architectures.
+rustup target add aarch64-apple-darwin x86_64-apple-darwin
 app="$(Scripts/build.sh release | tail -n 1)"
 open "$app"
 ```
 
 `Scripts/build.sh` builds both architectures, wraps them in one universal `.app` bundle,
-copies `Sparkle.framework` into `Contents/Frameworks`, and signs it ad hoc. macOS grants a
+copies `Sparkle.framework` and the universal Rust library into `Contents/Frameworks`, and signs it ad hoc. macOS grants a
 status item only to a signed bundle with `LSUIElement` set. Run the script with no
 argument for a debug build.
 
