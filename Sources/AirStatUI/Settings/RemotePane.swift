@@ -118,7 +118,7 @@ struct RemotePane: View {
     @State private var input = ""
     private let sharing = RemoteSharing.shared
     private var hosts: [String] { settings.settings.remoteHosts }
-    private var name: String? { RemoteHost.normalize(input) }
+    private var name: String? { RemoteHost.fromAddress(input) }
 
     var body: some View {
         Form {
@@ -138,10 +138,15 @@ struct RemotePane: View {
                     HStack {
                         TextField("Machine", text: $input, prompt: Text("studio.example.ts.net"))
                             .labelsHidden().onSubmit(add)
+                        PasteButton(payloadType: String.self) { values in
+                            if let value = values.first { input = value.trimmingCharacters(in: .whitespacesAndNewlines) }
+                        }
+                        .labelStyle(.iconOnly)
+                        .help("Paste machine address")
                         Button("Add", action: add).disabled(name == nil || hosts.contains(name ?? ""))
                     }
                     if !input.isEmpty && name == nil {
-                        Text("Enter the full machine name ending in .ts.net, without a URL or port.")
+                        Text("Enter a .ts.net machine name or its Tailscale Serve HTTPS address on port 9474.")
                             .foregroundStyle(.secondary)
                     } else if let name, hosts.contains(name) {
                         Text("This machine is already in the panel.").foregroundStyle(.secondary)

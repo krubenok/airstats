@@ -2,6 +2,29 @@ import AppKit
 import SwiftUI
 import AirStatKit
 
+/// Accessory apps have no Edit menu to dispatch shortcuts. Let the focused
+/// AppKit editor handle its own selection, pasteboard and undo history.
+@MainActor
+final class SettingsWindow: NSWindow {
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard let editor = firstResponder as? NSTextView,
+              let key = event.charactersIgnoringModifiers?.lowercased() else {
+            return super.performKeyEquivalent(with: event)
+        }
+        let modifiers = event.modifierFlags.intersection([.command, .shift, .control, .option])
+        switch (modifiers, key) {
+        case (.command, "v") where editor.isEditable: editor.paste(nil)
+        case (.command, "x") where editor.isEditable: editor.cut(nil)
+        case (.command, "c"): editor.copy(nil)
+        case (.command, "a"): editor.selectAll(nil)
+        case (.command, "z") where editor.isEditable: editor.undoManager?.undo()
+        case ([.command, .shift], "z") where editor.isEditable: editor.undoManager?.redo()
+        default: return super.performKeyEquivalent(with: event)
+        }
+        return true
+    }
+}
+
 /// Standard document-less preferences window.
 @MainActor
 public final class SettingsWindowController: NSObject, NSWindowDelegate {
@@ -45,7 +68,7 @@ public final class SettingsWindowController: NSObject, NSWindowDelegate {
     }
 
     private func makeWindow() -> NSWindow {
-        let window = NSWindow()
+        let window = SettingsWindow()
         let root = SettingsRootView(settings: settings, engine: engine,
                                     authority: authority) { [weak window] tab in
             window?.title = tab.label

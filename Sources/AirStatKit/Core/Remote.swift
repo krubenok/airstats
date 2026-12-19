@@ -4,6 +4,19 @@ public enum RemoteHost {
     public static let limit = 12
     public static let serveCommand = "tailscale serve --bg --https=9474 http://127.0.0.1:9473"
 
+    /// Accept the text printed by Serve in the UI. Only a validated hostname
+    /// is ever saved. Requests still use our fixed HTTPS port and endpoint.
+    public static func fromAddress(_ input: String) -> String? {
+        var text = input.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if text.hasPrefix("https://") { text.removeFirst(8) }
+        if text.hasSuffix("/") { text.removeLast() }
+        if text.hasSuffix("/v1/stats") { text.removeLast(9) }
+        if text.hasSuffix(":9474") { text.removeLast(5) }
+        if text.hasSuffix(".") { text.removeLast() }
+        guard !text.contains(where: { $0.isWhitespace }) else { return nil }
+        return normalize(text)
+    }
+
     // Only accept a machine's full MagicDNS name. No arbitrary URL, port,
     // credentials or path can enter the request through imported settings.
     public static func normalize(_ input: String) -> String? {
