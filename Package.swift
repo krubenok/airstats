@@ -1,5 +1,9 @@
 // swift-tools-version: 6.0
 import PackageDescription
+import Foundation
+
+let collectors = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+    .appendingPathComponent(".build-local/libLocalMetrics.a").path
 
 let package = Package(
     name: "AirStats",
@@ -15,14 +19,16 @@ let package = Package(
     ],
     targets: [
         .target(name: "ClockProbe"),
+        .systemLibrary(name: "LocalMetrics"),
         // Metric collection. Deliberately Swift 5 language mode: the collectors are
         // queue-confined by construction (see SamplingCore) rather than by the type
         // system, and the low-level Mach/IOKit code they wrap is not Sendable-clean.
         .target(
             name: "AirStatKit",
-            dependencies: [.product(name: "TOML", package: "swift-toml")],
+            dependencies: ["LocalMetrics", .product(name: "TOML", package: "swift-toml")],
             swiftSettings: [.swiftLanguageMode(.v5)],
             linkerSettings: [
+                .unsafeFlags([collectors]),
                 .linkedFramework("IOKit"),
                 .linkedFramework("CoreWLAN"),
                 .linkedFramework("Metal"),

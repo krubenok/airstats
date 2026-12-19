@@ -10,7 +10,7 @@ modules and process lists. Use Settings to customize the item.
 The first launch uses a 3 second sample interval. Launch at login and public IP
 lookup default to off. Updates come from GitHub Releases.
 
-Open **Settings → Remote** to [monitor Linux, Windows and macOS machines over a tailnet](Agent/README.md). The app loads its Rust monitoring library only when sharing is enabled. The same core runs as a standalone agent on headless machines.
+Open **Settings → Remote** to [monitor Linux, Windows and macOS machines over a tailnet](Agent/README.md). AirStats always uses the same Rust readers for CPU ticks, VM statistics, root filesystem statistics and uptime. Only the HTTP server loads on demand. The same core runs as a standalone agent on headless machines.
 
 ## Configuration
 
@@ -96,7 +96,7 @@ the Git diff before committing. The app never commits or pushes changes.
 
 ## Local checks
 
-Run `swift test`, then `bash Scripts/build.sh release`. Launch the app at
+Run `Scripts/build-collectors.sh` before `swift test`, then `bash Scripts/build.sh release`. Launch the app at
 the printed path. This produces a locally signed app, without notarization.
 Use `--render panel menuBar --scenario nominal --dark --scale 2 --out preview`
 on the executable for fixture images. Live sensor support can be checked with

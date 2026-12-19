@@ -50,6 +50,7 @@ public struct CPUSnapshot: Sendable, Equatable {
     public var perCore: [CPULoad]
     public var coreKinds: [CoreKind]
     public var loadAverage: LoadAverage
+    /// Diagnostic PID total, zero when the consumer opts out of enumeration.
     public var processCount: Int
     public var threadCount: Int
     /// Aggregate P-core and E-core busy fractions, when core kinds are known.

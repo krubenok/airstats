@@ -8,15 +8,11 @@ import SwiftUI
 public final class RemoteSharing {
     public static let shared = RemoteSharing()
     private let key = "AirStats.shareOnThisMac"
-    @ObservationIgnored private weak var engine: MetricsEngine?
-    private var server: RemoteServer? {
-        didSet { engine?.setSharing(server) }
-    }
+    private var server: RemoteServer?
     private(set) var error: String?
     var enabled: Bool { server != nil }
 
-    public func resume(engine: MetricsEngine) {
-        self.engine = engine
+    public func resume() {
         if UserDefaults.standard.bool(forKey: key) { setEnabled(true) }
     }
 

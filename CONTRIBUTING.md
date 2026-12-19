@@ -9,11 +9,15 @@ The universal build has been verified with Xcode 27 on Apple silicon. Older Xcod
 macOS build environments may work, but have not been verified. The macOS 26 SDK enables
 Liquid Glass; older SDKs use the existing material and sheen fallback.
 The app supports Intel and Apple silicon; `Scripts/build.sh` compiles both slices and
-assembles one universal app bundle.
+assembles one universal app bundle. Install stable Rust with rustup. The app build
+prepares a small static collector archive automatically. For direct SwiftPM commands,
+run the collector script after checkout and after editing Rust readers or the Mach shim.
 
 ```sh
 git clone <your fork>
 cd airstats
+rustup target add aarch64-apple-darwin x86_64-apple-darwin
+Scripts/build-collectors.sh
 swift build
 swift test
 Scripts/build.sh          # debug .app bundle
@@ -28,6 +32,7 @@ one the script prints, and launch it.
 Run these:
 
 ```sh
+Scripts/build-collectors.sh
 swift build
 swift test
 .build/debug/AirStats --probe            # sanity check the collectors on your Mac

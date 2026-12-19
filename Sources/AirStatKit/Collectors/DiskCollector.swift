@@ -1,3 +1,4 @@
+import LocalMetrics
 import DiskArbitration
 import Foundation
 import IOKit
@@ -71,8 +72,6 @@ public final class DiskCollector: MetricSource {
     private static let bytesWrittenKey = kIOBlockStorageDriverStatisticsBytesWrittenKey as CFString
     private static let readsKey = kIOBlockStorageDriverStatisticsReadsKey as CFString
     private static let writesKey = kIOBlockStorageDriverStatisticsWritesKey as CFString
-
-    var shared: LocalMetrics?
 
     public init() {}
 
@@ -286,8 +285,8 @@ extension DiskCollector {
     /// BSD device name and filesystem type, which the URL resource keys do not expose.
     private func deviceInfo(for path: String) -> (bsdName: String?, fileSystem: String?) {
         var info = statfs()
-        if path == "/", let core = shared {
-            guard core.root(&info) else { return (nil, nil) }
+        if path == "/" {
+            guard airstats_root_v1(&info) else { return (nil, nil) }
         } else if statfs(path, &info) != 0 { return (nil, nil) }
 
         let mountedFrom = withUnsafeBytes(of: &info.f_mntfromname) { raw in

@@ -1,3 +1,4 @@
+import LocalMetrics
 import Darwin
 import Foundation
 
@@ -12,7 +13,7 @@ public final class RemoteServer {
     private typealias Stop = @convention(c) () -> Void
     private let startServer: Start
     private let stopServer: Stop
-    let metrics: LocalMetrics
+    private let publish: AirPublish
 
     public static let bundled = Bundle.main.privateFrameworksURL.flatMap {
         RemoteServer(library: $0.appendingPathComponent("libairstats_agent.dylib"))
@@ -20,21 +21,24 @@ public final class RemoteServer {
 
     init?(library: URL) {
         guard let handle = dlopen(library.path, RTLD_NOW | RTLD_LOCAL | RTLD_FIRST),
-              let metrics = LocalMetrics(handle: handle),
+              let sink = dlsym(handle, "airstats_publish_v1"),
               let start = dlsym(handle, "airstats_start_v1"),
               let stop = dlsym(handle, "airstats_stop_v1") else { return nil }
-        self.metrics = metrics
+        publish = unsafeBitCast(sink, to: AirPublish.self)
         startServer = unsafeBitCast(start, to: Start.self)
         stopServer = unsafeBitCast(stop, to: Stop.self)
     }
 
     public func start() throws {
         switch startServer() {
-        case 0: return
+        case 0: air_set_publisher(publish)
         case 1: throw Failure.portInUse
         default: throw Failure.unavailable
         }
     }
 
-    public func stop() { stopServer() }
+    public func stop() {
+        air_set_publisher(nil)
+        stopServer()
+    }
 }

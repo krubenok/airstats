@@ -1,3 +1,4 @@
+import LocalMetrics
 import Foundation
 
 /// CPU load, per-core utilisation, load average, P/E core split.
@@ -36,9 +37,13 @@ public final class CPUCollector: MetricSource {
     /// that blocks it costs one failed call per session rather than one per sample.
     private var threadZoneReadable = true
 
-    var shared: LocalMetrics?
+    private let includeProcessCount: Bool
 
-    public init() {}
+    /// The dashboard never displays a PID total. Keep the diagnostic count
+    /// enabled by default for MetricProbe and standalone API users.
+    public init(includeProcessCount: Bool = true) {
+        self.includeProcessCount = includeProcessCount
+    }
 
     public func start() {
         if host == 0 { host = mach_host_self() }
@@ -72,47 +77,17 @@ public final class CPUCollector: MetricSource {
         if host == 0 { start() }
 
         let reset = !hasBaseline || context.isFirstSample || context.didWakeFromSleep
-        let coreCount: Int
-        if let core = shared {
-            if previousTicks.isEmpty { resizeTicks(coreKinds.count) }
-            let length = previousTicks.count
-            let result = core.ticks(host, &previousTicks, &currentTicks, length, reset)
-            guard result > 0 else {
-                return .failure(.failed("host_processor_info: \(machMessage(-result))"))
-            }
-            coreCount = Int(result)
-            if coreCount * Self.stateCount != length {
-                resizeTicks(coreCount)
-                hasBaseline = false
-                return .pending
-            }
-        } else {
-            var count: natural_t = 0
-            var info: processor_info_array_t?
-            var size: mach_msg_type_number_t = 0
-            let result = host_processor_info(host, PROCESSOR_CPU_LOAD_INFO, &count, &info, &size)
-            guard result == KERN_SUCCESS, let info else {
-                return .failure(.failed("host_processor_info: \(machMessage(result))"))
-            }
-            defer { vm_deallocate(mach_task_self_, vm_address_t(UInt(bitPattern: info)),
-                                  vm_size_t(Int(size) * MemoryLayout<integer_t>.size)) }
-            coreCount = Int(count)
-            guard count > 0, Int(size) == coreCount * Self.stateCount else {
-                return .failure(.failed("incomplete CPU ticks"))
-            }
-            if previousTicks.count != Int(size) {
-                resizeTicks(coreCount)
-                hasBaseline = false
-            }
-            previousTicks.withUnsafeMutableBufferPointer { previous in
-                currentTicks.withUnsafeMutableBufferPointer { delta in
-                    for index in previous.indices {
-                        let tick = UInt32(bitPattern: info[index])
-                        delta[index] = tick &- previous[index]
-                        previous[index] = tick
-                    }
-                }
-            }
+        if previousTicks.isEmpty { resizeTicks(coreKinds.count) }
+        let length = previousTicks.count
+        let result = airstats_ticks_v1(host, &previousTicks, &currentTicks, length, reset)
+        guard result > 0 else {
+            return .failure(.failed("host_processor_info: \(machMessage(-result))"))
+        }
+        let coreCount = Int(result)
+        if coreCount * Self.stateCount != length {
+            resizeTicks(coreCount)
+            hasBaseline = false
+            return .pending
         }
         defer { hasBaseline = true }
         guard !reset && hasBaseline else { return .pending }
@@ -218,19 +193,24 @@ public final class CPUCollector: MetricSource {
     /// The process total is diagnostic only. Refresh both counts together
     /// on the first reading and at panel cadence, never on every CPU tick.
     private func refreshCounts(panel: Bool) -> Bool {
+        // Only the inspector displays threads. The first panel tick still
+        // refreshes immediately, even after a long menu-only session.
+        if !includeProcessCount && !panel { return true }
         if let taken = threadCountTakenAt,
            !panel || Monotonic.seconds(since: taken) < Self.threadCountInterval {
             return true
         }
-        guard let processes = listPIDs(&pidBuffer, filter: UInt32(PROC_ALL_PIDS), argument: 0)
-        else { return false }
+        if includeProcessCount {
+            guard let processes = listPIDs(&pidBuffer, filter: UInt32(PROC_ALL_PIDS), argument: 0)
+            else { return false }
+            cachedProcessCount = processes
+        }
         var counted = threadZoneReadable ? liveThreadCount() : nil
         if counted == nil {
             threadZoneReadable = false
             counted = ownedThreadCount()
         }
         guard let counted else { return false }
-        cachedProcessCount = processes
         cachedThreadCount = counted
         threadCountTakenAt = Monotonic.now
         return true
@@ -262,8 +242,9 @@ public final class CPUCollector: MetricSource {
         }
         for index in 0..<min(Int(nameCount), Int(infoCount)) {
             // Compared as bytes so scanning 292 zone names allocates no Strings.
-            let isThreads = withUnsafeBytes(of: names[index].mzn_name) {
-                $0.prefix { $0 != 0 }.elementsEqual("threads".utf8)
+            // Include the trailing NUL to reject names like "threads.foo".
+            let isThreads = withUnsafePointer(to: &names[index].mzn_name) {
+                memcmp($0, "threads", 8) == 0
             }
             if isThreads { return Int(info[index].mzi_count) }
         }

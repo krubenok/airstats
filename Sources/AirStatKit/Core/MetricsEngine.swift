@@ -120,10 +120,6 @@ public final class MetricsEngine {
         processPreview = nil
     }
 
-    public func setSharing(_ server: RemoteServer?) {
-        core?.setSharing(server)
-    }
-
     // MARK: UI state
 
     public func setPanelVisible(_ visible: Bool) {

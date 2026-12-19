@@ -12,7 +12,12 @@ struct CollectorBench {
 
     @MainActor static func main() throws {
         let sharing = CommandLine.arguments.contains("--sharing")
+        // Match each revision's SamplingCore configuration.
+        #if SHARED
         let cpu = CPUCollector()
+        #else
+        let cpu = CPUCollector(includeProcessCount: false)
+        #endif
         let memory = MemoryCollector()
         let disk = DiskCollector()
         let system = SystemInfoCollector()
@@ -20,9 +25,8 @@ struct CollectorBench {
         if sharing {
             guard let server = RemoteServer.bundled else { fatalError("missing library") }
             try server.start()
-            #if SHARED
-            let source = CommandLine.arguments.contains("--independent") ? nil : server
-            RemoteServer.connect(source, cpu: cpu, memory: memory, disk: disk, system: system)
+            #if SHARED // Only the 2623394 baseline needs a reader switch.
+            RemoteServer.connect(server, cpu: cpu, memory: memory, disk: disk, system: system)
             #endif
         }
         cpu.start()

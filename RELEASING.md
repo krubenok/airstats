@@ -53,6 +53,8 @@ uses ad-hoc signing and exercises packaging without Apple credentials. Move any
 previous `dist/` output aside first.
 
 ```sh
+rustup target add aarch64-apple-darwin x86_64-apple-darwin
+Scripts/build-collectors.sh
 swift test --disable-automatic-resolution
 python3 -B Scripts/test_attribution.py
 Scripts/release.sh prepare

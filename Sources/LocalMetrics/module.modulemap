@@ -1,0 +1,4 @@
+module LocalMetrics [system] {
+    header "LocalMetrics.h"
+    export *
+}

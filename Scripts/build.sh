@@ -18,6 +18,7 @@ if [ "$#" -gt 0 ]; then shift; fi
 # microseconds; the collectors' time is spent waiting on the kernel and the SMC.
 if [ "$CONFIG" = release ]; then set -- -Xswiftc -Osize "$@"; fi
 
+Scripts/build-collectors.sh
 HOST_ARCH="$(uname -m)"
 case "$HOST_ARCH" in
   arm64) OTHER_ARCH="x86_64" ;;

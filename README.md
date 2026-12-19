@@ -18,7 +18,7 @@ disk, battery, temperature, process and host statistics from the kernel and show
 three places: the menu bar itself, a panel that drops down when you click the status item,
 and a desktop widget you can leave on screen.
 
-Open **Settings → Remote** to [monitor Linux, Windows and macOS machines over a tailnet](Agent/README.md). The app loads its Rust monitoring library only when sharing is enabled. The same core runs as a standalone agent on headless machines.
+Open **Settings → Remote** to [monitor Linux, Windows and macOS machines over a tailnet](Agent/README.md). AirStats always uses the same Rust readers for CPU ticks, VM statistics, root filesystem statistics and uptime. Only the HTTP server loads on demand. The same core runs as a standalone agent on headless machines.
 
 It is built to be genuinely light. A menu bar monitor runs all day, every day, so AirStats
 holds a few megabytes and a fraction of a percent of one core rather than the tens of

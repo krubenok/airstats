@@ -77,7 +77,7 @@ final class AppCoordinator {
         SettingsWindowController.applyProcessPreferences(settingsStore.settings)
         statusItem.install()
         engine.start()
-        RemoteSharing.shared.resume(engine: engine)
+        RemoteSharing.shared.resume()
         thresholdMonitor.start()
         hotKeys.start()
         desktopWidget.syncWithSettings()

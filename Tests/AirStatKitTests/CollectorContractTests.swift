@@ -87,6 +87,25 @@ struct CollectorContractTests {
         }
     }
 
+    @Test("Skipping the diagnostic PID scan retains panel thread totals")
+    func dashboardCounts() throws {
+        let diagnostic = try #require(sample(CPUCollector()).last?.value)
+        let dashboard = CPUCollector(includeProcessCount: false)
+        dashboard.start()
+        defer { dashboard.stop() }
+        let menu = SampleContext(elapsed: 0.15, isFirstSample: false, activity: .menuBar)
+        _ = dashboard.collect(context: menu)
+        Thread.sleep(forTimeInterval: 0.15)
+        let hidden = try #require(dashboard.collect(context: menu).value)
+        #expect(hidden.threadCount == 0)
+        Thread.sleep(forTimeInterval: 0.15)
+        let visible = SampleContext(elapsed: 0.15, isFirstSample: false, activity: .panel)
+        let panel = try #require(dashboard.collect(context: visible).value)
+        #expect(diagnostic.processCount > 0)
+        #expect(panel.processCount == 0)
+        #expect(panel.threadCount > 0)
+    }
+
     @Test("CPU load fractions stay within 0...1 and sum coherently")
     func cpuFractionsAreBounded() {
         let states = sample(CPUCollector())

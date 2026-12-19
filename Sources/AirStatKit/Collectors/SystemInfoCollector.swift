@@ -1,4 +1,5 @@
 import Foundation
+import LocalMetrics
 import IOKit
 import SystemConfiguration
 
@@ -24,8 +25,6 @@ public final class SystemInfoCollector: MetricSource {
     /// recomputes that field on every sample and leaves the rest untouched.
     private var identity: SystemInfoSnapshot?
 
-    var shared: LocalMetrics?
-
     public init() {}
 
     public func start() {
@@ -43,11 +42,8 @@ public final class SystemInfoCollector: MetricSource {
         guard var snapshot = identity else {
             return .failure(.failed("sysctl could not read machine identity"))
         }
-        // Wall-clock since KERN_BOOTTIME, deliberately not ProcessInfo.systemUptime:
-        // systemUptime is suspended while the machine sleeps, so after an overnight
-        // sleep it under-reports by hours. uptime(1) uses the boot-time difference and
-        // that is the number users compare against. Verified against uptime(1).
-        snapshot.uptime = shared?.uptime() ?? max(0, Date().timeIntervalSince(snapshot.bootTime))
+        // Darwin CLOCK_MONOTONIC includes time asleep.
+        snapshot.uptime = airstats_uptime_v1()
         return .value(snapshot)
     }
 
@@ -81,7 +77,7 @@ public final class SystemInfoCollector: MetricSource {
             osName: "macOS",
             osVersion: format(version),
             osBuild: sysctlString("kern.osversion") ?? "",
-            uptime: max(0, Date().timeIntervalSince(bootTime)),
+            uptime: airstats_uptime_v1(),
             bootTime: bootTime,
             physicalCores: physicalCores,
             logicalCores: logicalCores,
@@ -145,10 +141,18 @@ public final class SystemInfoCollector: MetricSource {
         guard let property = IORegistryEntryCreateCFProperty(entry, key as CFString,
                                                             kCFAllocatorDefault, 0)?
             .takeRetainedValue() else { return nil }
-        if let text = property as? String { return text }
-        // Device tree strings arrive as NUL-terminated OSData.
-        guard let data = property as? Data else { return nil }
-        return String(data: data.prefix(while: { $0 != 0 }), encoding: .utf8)
+        // Read the IORegistry buffer in place. Bridging through Data and a
+        // prefix slice loads Foundation collection machinery for one string.
+        let type = CFGetTypeID(property)
+        if type == CFStringGetTypeID() { return property as? String }
+        guard type == CFDataGetTypeID() else { return nil }
+        let data = property as! CFData
+        guard let bytes = CFDataGetBytePtr(data) else { return nil }
+        return withExtendedLifetime(data) {
+            let length = strnlen(UnsafeRawPointer(bytes).assumingMemoryBound(to: CChar.self),
+                                 CFDataGetLength(data))
+            return CFStringCreateWithBytes(nil, bytes, length, CFStringBuiltInEncodings.UTF8.rawValue, false) as String?
+        }
     }
 
     private static func familyName(for identifier: String) -> String? {

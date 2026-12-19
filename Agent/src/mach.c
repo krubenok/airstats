@@ -29,3 +29,28 @@ int air_ram(uint64_t *total, uint64_t *available) {
 uint64_t air_nanos_up(void) {
     return clock_gettime_nsec_np(CLOCK_MONOTONIC);
 }
+
+#include <sys/mount.h>
+
+int air_root(struct statfs *fs, uint64_t *total, uint64_t *available) {
+    if (statfs("/", fs) != 0) return 0;
+    *total = fs->f_blocks;
+    *available = fs->f_bavail;
+    return 1;
+}
+
+#ifdef AIR_LOCAL
+#include <stdatomic.h>
+#include "LocalMetrics.h"
+
+// The app keeps its server image mapped even after the listener stops.
+// One outstanding publication is safe while stop races a local sample.
+static _Atomic(AirPublish) publisher;
+void air_set_publisher(AirPublish publish) {
+    atomic_store(&publisher, publish);
+}
+void air_publish(uint32_t metric, uint64_t total, uint64_t available) {
+    AirPublish publish = atomic_load(&publisher);
+    if (publish) publish(metric, total, available);
+}
+#endif
