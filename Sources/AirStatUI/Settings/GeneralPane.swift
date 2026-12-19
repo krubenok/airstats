@@ -25,7 +25,7 @@ struct GeneralPane: View {
 
             Section {
                 Picker("Update interval", selection: settings.binding(\.general.updateInterval)) {
-                    ForEach(GeneralSettings.allowedIntervals, id: \.self) { interval in
+                    ForEach(SettingsLabels.options(GeneralSettings.allowedIntervals, including: settings.settings.general.updateInterval), id: \.self) { interval in
                         Text(SettingsLabels.interval(interval)).tag(interval)
                     }
                 }

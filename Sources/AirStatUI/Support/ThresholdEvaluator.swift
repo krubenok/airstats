@@ -154,7 +154,13 @@ extension ThresholdAlert {
         }
     }
 
-    var body: String {
+    var body: String { message(temperatureUnit: .celsius) }
+
+    func message(temperatureUnit: TemperatureUnit) -> String {
+        func degrees(_ celsius: Double) -> String {
+            "\(Int(temperatureUnit.displayThreshold(celsius).rounded()))\(temperatureUnit.suffix)"
+        }
+
         switch metric {
         case .gpuUsage:
             return "GPU usage is \(percent(value)). Your threshold is \(percent(threshold))."
@@ -181,9 +187,19 @@ extension ThresholdAlert {
 
     private func gigabytes(_ value: Double) -> String { "\(Int(value.rounded())) GB" }
 
-    private func degrees(_ value: Double) -> String { "\(Int(value.rounded()))°" }
 
     private func level(_ value: Double) -> String {
         ThermalPressure(rawValue: Int(value))?.label.lowercased() ?? "\(Int(value))"
+    }
+}
+
+// Rules and samples stay in Celsius, including across changes to the display unit.
+extension TemperatureUnit {
+    func displayThreshold(_ celsius: Double) -> Double {
+        self == .fahrenheit ? celsius * 9 / 5 + 32 : celsius
+    }
+
+    func storedThreshold(_ value: Double) -> Double {
+        self == .fahrenheit ? (value - 32) * 5 / 9 : value
     }
 }

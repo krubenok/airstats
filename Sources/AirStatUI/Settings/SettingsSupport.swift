@@ -263,6 +263,8 @@ struct SettingsSlider: View {
                     bound(range.upperBound)
                 }
                 .frame(minWidth: 150)
+                .accessibilityLabel(title)
+                .accessibilityValue(format(value.wrappedValue))
 
                 Text(format(value.wrappedValue))
                     .font(.body.monospacedDigit())
@@ -316,28 +318,31 @@ struct RestoreDefaultsButton: View {
     let title: String
 
     @State private var isConfirming = false
+    @State private var resetError: String?
 
     var body: some View {
         Button { isConfirming = true } label: {
-            Label("Restore Defaults", systemImage: "arrow.counterclockwise")
+            Label("Restore Defaults…", systemImage: "arrow.counterclockwise")
+                .labelStyle(.titleAndIcon)
         }
             .help("Restore " + title + " defaults…")
             .confirmationDialog("Restore \(title) settings to their defaults?",
                                 isPresented: $isConfirming) {
                 Button("Restore Defaults", role: .destructive) {
                     for section in sections { settings.resetSection(section) }
-                    if sections.contains(.general) || sections.contains(.theme) {
+                    if sections.contains(.general) {
+                        resetError = SettingsWindowController.applyLoadedSettings(settings)
+                    } else if sections.contains(.theme) {
                         SettingsWindowController.applyProcessPreferences(settings.settings)
-                    }
-                    if sections.contains(.general),
-                       LoginItem.synchronize(enabled: settings.settings.general.launchAtLogin) != nil {
-                        settings.update { $0.general.launchAtLogin = LoginItem.isEnabled }
                     }
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
                 Text("Only \(title) is affected. Other settings are left alone.")
             }
+            .alert("Open at Login", isPresented: Binding(
+                get: { resetError != nil }, set: { if !$0 { resetError = nil } }
+            )) { Button("OK") {} } message: { Text(resetError ?? "") }
             .accessibilityHint("Restores \(title) to its default values")
     }
 }
@@ -623,17 +628,21 @@ struct RowIconButton: View {
 /// same duration reads identically in every pane.
 enum SettingsLabels {
 
+    static func options(_ presets: [TimeInterval], including current: TimeInterval) -> [TimeInterval] {
+        presets.contains(current) ? presets : (presets + [current]).sorted()
+    }
+
     static func interval(_ seconds: TimeInterval) -> String {
-        if seconds < 1 { return "\(Int(seconds * 1000)) ms" }
+        if seconds < 1 { return "\((seconds * 1000).formatted()) ms" }
         if seconds == 1 { return "1 second" }
-        return "\(Int(seconds)) seconds"
+        return "\(seconds.formatted()) seconds"
     }
 
     static func duration(_ seconds: TimeInterval) -> String {
         if seconds <= 0 { return "Immediately" }
-        if seconds < 60 { return "\(Int(seconds)) seconds" }
+        if seconds.truncatingRemainder(dividingBy: 60) != 0 { return interval(seconds) }
         let minutes = Int(seconds / 60)
-        if minutes < 60 { return minutes == 1 ? "1 minute" : "\(minutes) minutes" }
+        if !minutes.isMultiple(of: 60) { return minutes == 1 ? "1 minute" : "\(minutes) minutes" }
         let hours = Int(seconds / 3600)
         return hours == 1 ? "1 hour" : "\(hours) hours"
     }

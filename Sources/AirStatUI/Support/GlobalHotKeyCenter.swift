@@ -81,8 +81,16 @@ public final class GlobalHotKeyCenter {
 
     // MARK: Registration
 
+    private var recording = false
+
+    func setRecording(_ enabled: Bool) {
+        guard recording != enabled else { return }
+        recording = enabled
+        reconcile()
+    }
+
     private func reconcile() {
-        let desired = desiredBindings()
+        let desired = recording ? [:] : desiredBindings()
         for action in ShortcutAction.allCases {
             guard registered[action] != desired[action] else { continue }
             unregister(action)

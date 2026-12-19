@@ -67,7 +67,7 @@ struct AboutPane: View {
                         NSWorkspace.shared.activateFileViewerSelecting([settings.settingsFileURL])
                     }
                     Spacer()
-                    Button("Use XDG Default") { load(ConfigurationFile.defaultURL(), remember: true) }
+                    Button("Use Default File") { load(ConfigurationFile.defaultURL(), remember: true) }
                         .disabled(settings.settingsFileURL == ConfigurationFile.defaultURL())
                 }
                 if let diagnostic = settings.loadDiagnostic { SettingsCaution(diagnostic) }
@@ -107,16 +107,19 @@ struct AboutPane: View {
                                         isPresented: $isConfirmingFullReset) {
                         Button("Restore All Settings", role: .destructive) {
                             settings.resetToDefaults()
+                            transferResult = nil
+                            configurationError = SettingsWindowController.applyLoadedSettings(settings)
                         }
                         Button("Cancel", role: .cancel) {}
                     } message: {
-                        Text("Your menu bar readouts, desktop widget, colours, notification rules and shortcuts all go back to how AirStats shipped.")
+                        Text("This restores all preferences and clears remote machines, custom colours, and shortcuts. Sharing on this Mac and your configuration file location stay unchanged.")
                     }
             } header: {
                 Text("Reset")
             }
         }
         .settingsFormStyle()
+        .textSelection(.enabled)
     }
 
     /// The marketing version alone. The build number beside it is what Sparkle
@@ -158,11 +161,7 @@ struct AboutPane: View {
                 let selection = url == ConfigurationFile.defaultURL() ? nil : url.path
                 UserDefaults.standard.set(selection, forKey: ConfigurationFile.preference)
             }
-            configurationError = nil
-            SettingsWindowController.applyProcessPreferences(settings.settings)
-            if let error = LoginItem.synchronize(enabled: settings.settings.general.launchAtLogin) {
-                configurationError = error.localizedDescription
-            }
+            configurationError = SettingsWindowController.applyLoadedSettings(settings)
         } catch {
             configurationError = error.localizedDescription
         }
@@ -188,10 +187,13 @@ struct AboutPane: View {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.json]
         panel.allowsMultipleSelection = false
+        panel.prompt = "Import Settings"
+        panel.message = "Importing replaces your current preferences, including remote machines and shortcuts."
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
             try settings.importJSON(Data(contentsOf: url))
             transferFailed = false
+            configurationError = SettingsWindowController.applyLoadedSettings(settings)
             transferResult = "Imported from \(url.lastPathComponent)."
         } catch {
             transferFailed = true

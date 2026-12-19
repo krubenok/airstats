@@ -6,7 +6,7 @@ if DiagnosticsCLI.runIfRequested() {
     exit(0)
 }
 
-// Menu bar accessory: no Dock icon, no app menu. Set before `run()` so the app
+// Menu bar accessory: no Dock icon by default. Set before `run()` so the app
 // never flashes a Dock tile on launch.
 let application = NSApplication.shared
 application.setActivationPolicy(.accessory)

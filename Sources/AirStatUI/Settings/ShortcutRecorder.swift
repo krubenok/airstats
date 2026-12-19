@@ -56,20 +56,65 @@ enum ShortcutDisplay {
     ]
 }
 
-/// Records a key combination.
-///
-/// Capture goes through a local event monitor rather than a custom first-responder
-/// view: the monitor sees the key down before any menu equivalent or text field
-/// consumes it, which is the only way to record combinations like ⌘Q that the app
-/// would otherwise act on. The button itself stays a plain SwiftUI control, so it
-/// keeps standard focus, focus ring and Space-to-activate behaviour for free.
+/// One monitor per pane. Release Carbon registrations during capture so a
+/// previously assigned chord reaches the recorder instead of firing its action.
+@MainActor @Observable
+final class ShortcutCapture {
+    private(set) var action: ShortcutAction?
+    var rejection: String?
+    @ObservationIgnored private var monitor: Any?
+
+    func begin(_ action: ShortcutAction, handle: @escaping @MainActor (NSEvent) -> Void) {
+        cancel()
+        self.action = action
+        GlobalHotKeyCenter.active?.setRecording(true)
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            let consumed = MainActor.assumeIsolated {
+                guard let self, self.action == action else { return false }
+                if event.keyCode == 48 {
+                    self.cancel()
+                    return false
+                }
+                handle(event)
+                return true
+            }
+            return consumed ? nil : event
+        }
+    }
+
+    func cancel() {
+        guard action != nil else { return }
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+        action = nil
+        rejection = nil
+        GlobalHotKeyCenter.active?.setRecording(false)
+    }
+
+    static func conflict(_ key: AirStatKit.KeyboardShortcut, for action: ShortcutAction,
+                         in bindings: [ShortcutAction: AirStatKit.KeyboardShortcut]) -> String? {
+        if let other = bindings.first(where: {
+            $0.key != action && $0.value.keyCode == key.keyCode
+                && $0.value.carbonModifierFlags == key.carbonModifierFlags
+        }) {
+            return "Already assigned to \(other.key.label)."
+        }
+        let flags = NSEvent.ModifierFlags(rawValue: key.modifierFlags)
+        let character = key.characters.lowercased()
+        if (flags == .command && ["a", "c", "v", "x", "z", ",", "w", "h", "q"].contains(character))
+            || (flags == [.command, .shift] && character == "z") {
+            return "Choose a different shortcut. macOS uses this one."
+        }
+        return nil
+    }
+}
+
 struct ShortcutRecorderField: View {
     let action: ShortcutAction
     let settings: SettingsStore
 
-    @State private var isRecording = false
-    @State private var monitor: Any?
-    @State private var rejection: String?
+    let capture: ShortcutCapture
+    private var isRecording: Bool { capture.action == action }
 
     private var shortcut: AirStatKit.KeyboardShortcut? {
         settings.settings.shortcuts.bindings[action]
@@ -102,13 +147,12 @@ struct ShortcutRecorderField: View {
                 .help("Remove this shortcut")
                 .accessibilityLabel("Remove the \(action.label) shortcut")
             }
-            if let rejection {
+            if isRecording, let rejection = capture.rejection {
                 Text(rejection)
                     .font(.caption)
                     .foregroundStyle(Color(nsColor: .systemOrange))
             }
         }
-        .onDisappear(perform: stopMonitor)
     }
 
     private var fieldTitle: String {
@@ -126,41 +170,19 @@ struct ShortcutRecorderField: View {
     // MARK: Recording
 
     private func toggleRecording() {
-        if isRecording { cancelRecording() } else { startRecording() }
-    }
-
-    private func startRecording() {
-        rejection = nil
-        isRecording = true
-        stopMonitor()
-        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            MainActor.assumeIsolated { handle(event) }
-            // Swallow the event: a chord being recorded must not also reach the app.
-            return nil
-        }
-    }
-
-    private func cancelRecording() {
-        isRecording = false
-        stopMonitor()
-    }
-
-    private func stopMonitor() {
-        if let monitor { NSEvent.removeMonitor(monitor) }
-        monitor = nil
+        if isRecording { capture.cancel() } else { capture.begin(action, handle: handle) }
     }
 
     private func handle(_ event: NSEvent) {
         // Escape with no modifiers is how the user backs out; recording ⎋ itself
         // would leave no way to abandon a mis-press.
-        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
         if event.keyCode == 53 && flags.isEmpty {
-            cancelRecording()
+            capture.cancel()
             return
         }
         if event.keyCode == 51 && flags.isEmpty {
             clear()
-            cancelRecording()
             return
         }
 
@@ -168,20 +190,23 @@ struct ShortcutRecorderField: View {
         guard !flags.intersection(significant).isEmpty else {
             // A bare key, or Shift plus a key, would fire while the user is typing
             // anywhere on the system.
-            rejection = "Include ⌘, ⌃ or ⌥."
+            capture.rejection = "Include ⌘, ⌃ or ⌥."
             return
         }
 
         let recorded = AirStatKit.KeyboardShortcut(keyCode: event.keyCode,
                                                   modifierFlags: flags.rawValue,
                                                   characters: event.charactersIgnoringModifiers ?? "")
+        if let conflict = ShortcutCapture.conflict(recorded, for: action, in: settings.settings.shortcuts.bindings) {
+            capture.rejection = conflict
+            return
+        }
         settings.update { $0.shortcuts.bindings[action] = recorded }
-        rejection = nil
-        cancelRecording()
+        capture.cancel()
     }
 
     private func clear() {
+        capture.cancel()
         settings.update { $0.shortcuts.bindings[action] = nil }
-        rejection = nil
     }
 }

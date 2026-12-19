@@ -135,6 +135,7 @@ struct ColorEditor: View {
     var willSample: () -> Void = {}
 
     @State private var hexText: String = ""
+    @State private var invalidHex = false
     @FocusState private var hexFocused: Bool
 
     private static let squareHeight: CGFloat = 116
@@ -149,6 +150,9 @@ struct ColorEditor: View {
                 hexField
                 Spacer(minLength: 0)
                 sampleButton
+            }
+            if invalidHex {
+                Text("Enter 3 or 6 hex digits, such as #007AFF.").font(.caption)
             }
         }
         .onAppear { hexText = hsb.themeColor.hexString }
@@ -296,6 +300,7 @@ struct ColorEditor: View {
             .font(.callout.monospaced())
             .frame(width: 92)
             .focused($hexFocused)
+            .onChange(of: hexText) { _, _ in invalidHex = false }
             .onSubmit(commitHex)
             .onChange(of: hexFocused) { _, focused in
                 // Leaving the field commits it, so a typed value is not silently lost
@@ -308,7 +313,7 @@ struct ColorEditor: View {
 
     private func commitHex() {
         guard let parsed = ThemeColor(hex: hexText) else {
-            hexText = hsb.themeColor.hexString
+            if hexFocused { invalidHex = true } else { hexText = hsb.themeColor.hexString }
             return
         }
         hsb = HSB(parsed)

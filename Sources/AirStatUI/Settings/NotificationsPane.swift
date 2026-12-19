@@ -88,41 +88,29 @@ struct NotificationsPane: View {
     private func ruleRows(_ rule: ThresholdRule) -> some View {
         let unavailable = availability.note(for: rule.metric)
 
-        // The switch is what the row is for, and a Form puts it at the trailing edge.
-        // With the threshold at the leading edge beside the label, the number and the
-        // switch that governs it sat half a window apart; they belong to each other,
-        // so they travel together and the label reads across to them the way every
-        // other row in this window does.
-        Toggle(isOn: enabledBinding(rule)) {
-            HStack(spacing: Design.Space.m) {
-                Text(rule.metric.label)
-                // The threshold rides at the trailing edge beside the switch that
-                // governs it. Left where it was — pressed up against the label — the
-                // number and its switch sat half a window apart, and the row read as
-                // two unrelated controls that happened to share a line.
-                Spacer(minLength: Design.Space.m)
-                if unavailable == nil {
-                    thresholdControl(rule)
-                } else {
-                    UnavailableBadge(reason: unavailable ?? "")
-                }
+        HStack(spacing: Design.Space.m) {
+            Text(rule.metric.label)
+            Spacer(minLength: Design.Space.m)
+            if let unavailable {
+                UnavailableBadge(reason: unavailable)
+            } else {
+                thresholdControl(rule)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            Toggle(rule.metric.label, isOn: enabledBinding(rule))
+                .labelsHidden()
+                .accessibilityValue(unavailable ?? accessibilityValue(rule))
         }
-        .accessibilityValue(unavailable ?? accessibilityValue(rule))
-        // A rule whose metric this Mac cannot measure could never fire, so the
-        // control says so rather than accepting a setting that does nothing.
         .disabled(!isEnabled || unavailable != nil)
 
         if rule.isEnabled, unavailable == nil {
             VStack(alignment: .leading, spacing: Design.Space.m) {
                 Picker("Only after it holds for", selection: sustainedBinding(rule)) {
-                    ForEach(Self.sustainedOptions, id: \.self) { seconds in
+                    ForEach(SettingsLabels.options(Self.sustainedOptions, including: rule.sustainedFor), id: \.self) { seconds in
                         Text(SettingsLabels.duration(seconds)).tag(seconds)
                     }
                 }
-                Picker("Then stay quiet for", selection: cooldownBinding(rule)) {
-                    ForEach(Self.cooldownOptions, id: \.self) { seconds in
+                Picker("Minimum time between alerts", selection: cooldownBinding(rule)) {
+                    ForEach(SettingsLabels.options(Self.cooldownOptions, including: rule.cooldown), id: \.self) { seconds in
                         Text(SettingsLabels.duration(seconds)).tag(seconds)
                     }
                 }
@@ -156,17 +144,23 @@ struct NotificationsPane: View {
                     .accessibilityLabel("\(rule.metric.label) threshold in \(unitName(rule.metric))")
                 Stepper("", value: thresholdBinding(rule), in: range(for: rule.metric), step: 1)
                     .labelsHidden()
-                    .accessibilityHidden(true)
-                Text(rule.metric == .cpuTemperature ? "°C" : rule.metric.unitSuffix)
+                    .accessibilityLabel("Adjust \(rule.metric.label) threshold in \(unitName(rule.metric))")
+                Text(rule.metric == .cpuTemperature ? temperatureUnit.suffix : rule.metric.unitSuffix)
                     .foregroundStyle(Design.Palette.secondaryText)
             }
         }
     }
 
+    private var temperatureUnit: TemperatureUnit { settings.settings.general.temperatureUnit }
+
+    private func displayedValue(_ rule: ThresholdRule) -> Double {
+        rule.metric == .cpuTemperature ? temperatureUnit.displayThreshold(rule.threshold) : rule.threshold
+    }
+
     private func summary(_ rule: ThresholdRule) -> String {
         let value = rule.metric == .thermalPressure
             ? (ThermalPressure(rawValue: Int(rule.threshold))?.label ?? "\(Int(rule.threshold))")
-            : "\(Int(rule.threshold))\(rule.metric == .cpuTemperature ? "°C" : rule.metric.unitSuffix)"
+            : "\(Int(displayedValue(rule).rounded()))\(rule.metric == .cpuTemperature ? temperatureUnit.suffix : rule.metric.unitSuffix)"
         let sustained = rule.sustainedFor <= 0
             ? "as soon as it happens"
             : "after \(SettingsLabels.duration(rule.sustainedFor)) of it holding"
@@ -177,14 +171,14 @@ struct NotificationsPane: View {
     }
 
     private func accessibilityValue(_ rule: ThresholdRule) -> String {
-        rule.isEnabled ? "On, threshold \(Int(rule.threshold)) \(unitName(rule.metric))" : "Off"
+        rule.isEnabled ? "On, threshold \(Int(displayedValue(rule).rounded())) \(unitName(rule.metric))" : "Off"
     }
 
     private func unitName(_ metric: ThresholdMetric) -> String {
         switch metric {
         case .cpuUsage, .gpuUsage, .memoryPressure, .batteryLow, .batteryFull, .batteryHealth: return "percent"
         case .diskFree: return "gigabytes"
-        case .cpuTemperature: return "degrees Celsius"
+        case .cpuTemperature: return temperatureUnit == .fahrenheit ? "degrees Fahrenheit" : "degrees Celsius"
         case .thermalPressure: return "level"
         }
     }
@@ -193,7 +187,7 @@ struct NotificationsPane: View {
         switch metric {
         case .cpuUsage, .gpuUsage, .memoryPressure, .batteryLow, .batteryFull, .batteryHealth: return 1...100
         case .diskFree: return 1...500
-        case .cpuTemperature: return 40...110
+        case .cpuTemperature: return temperatureUnit.displayThreshold(40)...temperatureUnit.displayThreshold(110)
         case .thermalPressure: return 0...3
         }
     }
@@ -214,9 +208,11 @@ struct NotificationsPane: View {
 
     private func thresholdBinding(_ rule: ThresholdRule) -> Binding<Double> {
         let bounds = range(for: rule.metric)
-        return Binding(get: { rule.threshold },
+        return Binding(get: { displayedValue(rule) },
                        set: { value in
-                           mutate(rule) { $0.threshold = min(max(value, bounds.lowerBound), bounds.upperBound) }
+                           let bounded = min(max(value, bounds.lowerBound), bounds.upperBound)
+                           let stored = rule.metric == .cpuTemperature ? temperatureUnit.storedThreshold(bounded) : bounded
+                           mutate(rule) { $0.threshold = stored }
                        })
     }
 

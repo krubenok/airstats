@@ -81,7 +81,7 @@ struct AppearancePane: View {
                     }
                 }
                 Picker("Keep history for", selection: settings.binding(\.charts.historyDuration)) {
-                    ForEach(ChartSettings.allowedDurations, id: \.self) { duration in
+                    ForEach(SettingsLabels.options(ChartSettings.allowedDurations, including: settings.settings.charts.historyDuration), id: \.self) { duration in
                         Text(SettingsLabels.duration(duration)).tag(duration)
                     }
                 }
@@ -103,27 +103,12 @@ struct AppearancePane: View {
         .settingsFormStyle()
     }
 
-    private static let columns = Array(repeating: GridItem(.flexible(),
-                                                          spacing: Design.Space.xl,
-                                                          alignment: .leading),
-                                       count: 3)
+    private static let columns = [GridItem(.adaptive(minimum: 150), spacing: Design.Space.m)]
 
     private func colorChip(_ id: CollectorID) -> some View {
-        HStack(spacing: Design.Space.s) {
-            Image(systemName: id.symbolName)
-                .frame(width: 18, alignment: .center)
-                .foregroundStyle(Design.Palette.metric(id))
-            Text(id.label)
-                .lineLimit(1)
-            Spacer(minLength: Design.Space.s)
-            SwatchButton(current: Design.Palette.metric(id),
-                         isOverridden: theme.color(for: id) != nil,
-                         defaultTitle: "Use Default",
-                         label: "\(id.label) colour",
-                         value: theme.color(for: id) != nil ? "Custom" : "Default",
-                         set: { color in
-                             settings.update { $0.theme.setColor(color, for: id) }
-                         })
+        ColorRow(label: id.label, symbol: id.symbolName, current: Design.Palette.metric(id),
+                 isOverridden: theme.color(for: id) != nil, compact: true) { color in
+            settings.update { $0.theme.setColor(color, for: id) }
         }
     }
 
@@ -166,53 +151,9 @@ private struct ColorRow: View {
     var status: String?
     /// "Use Default" for one metric, "Use Defaults" for the row that sets them all.
     var defaultTitle: String = "Use Default"
+    var compact = false
     let set: (ThemeColor?) -> Void
-
-    var body: some View {
-        LabeledContent {
-            SwatchButton(current: current,
-                         showsSpectrum: showsSpectrum,
-                         isOverridden: isOverridden,
-                         defaultTitle: defaultTitle,
-                         label: "\(label) colour",
-                         value: statusText ?? "Default",
-                         set: set)
-        } label: {
-            HStack(spacing: Design.Space.s) {
-                Image(systemName: symbol)
-                    .frame(width: 18, alignment: .center)
-                    .foregroundStyle(showsSpectrum ? Design.Palette.secondaryText : current)
-                Text(label)
-                if let statusText {
-                    Text(statusText)
-                        .font(.callout)
-                        .foregroundStyle(Design.Palette.tertiaryText)
-                }
-            }
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel(label)
-        }
-    }
-
     private var statusText: String? { status ?? (isOverridden ? "Custom" : nil) }
-}
-
-/// The colour control itself: a swatch of what is drawn now, and a palette on click.
-///
-/// This replaces `ColorPicker`, whose macOS well is a 90pt pill. Nine of those down
-/// the trailing edge of a form were the loudest thing in the window by some distance,
-/// and every one of them opened the full colour wheel — a wheel, sliders, an
-/// eyedropper and a spectrum for a decision that is nearly always "the blue one".
-/// The presets answer that in one click, and the wheel is still one click further for
-/// the user who actually wants a specific triple.
-private struct SwatchButton: View {
-    let current: Color
-    var showsSpectrum: Bool = false
-    let isOverridden: Bool
-    let defaultTitle: String
-    let label: String
-    let value: String
-    let set: (ThemeColor?) -> Void
 
     @Environment(\.isEnabled) private var isEnabled
     @State private var isPresented = false
@@ -224,6 +165,14 @@ private struct SwatchButton: View {
     var body: some View {
         Button { isPresented = true } label: {
             HStack(spacing: Design.Space.xs) {
+                Image(systemName: symbol)
+                    .frame(width: 18)
+                    .foregroundStyle(showsSpectrum ? Design.Palette.secondaryText : current)
+                Text(label)
+                if !compact, let statusText {
+                    Text(statusText).font(.callout).foregroundStyle(Design.Palette.secondaryText)
+                }
+                Spacer(minLength: Design.Space.xs)
                 swatch
                 Image(systemName: "chevron.down")
                     .font(.system(size: 9, weight: .semibold))
@@ -253,7 +202,8 @@ private struct SwatchButton: View {
                          set: set)
         }
         .accessibilityLabel(label)
-        .accessibilityValue(value)
+        .accessibilityValue(statusText ?? "Default")
+        .help("Change \(label) colour")
     }
 
     /// The colour as it will be drawn, over a chequerboard-free flat tile. Bordered,

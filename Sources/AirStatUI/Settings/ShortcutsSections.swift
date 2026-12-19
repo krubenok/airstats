@@ -9,6 +9,7 @@ import AirStatKit
 /// wrapped around it.
 struct ShortcutsFormSections: View {
     let settings: SettingsStore
+    @State private var capture = ShortcutCapture()
 
     private var bindings: [ShortcutAction: AirStatKit.KeyboardShortcut] {
         settings.settings.shortcuts.bindings
@@ -21,7 +22,7 @@ struct ShortcutsFormSections: View {
             Section {
                 ForEach(ShortcutAction.allCases, id: \.self) { action in
                     LabeledContent(action.label) {
-                        ShortcutRecorderField(action: action, settings: settings)
+                        ShortcutRecorderField(action: action, settings: settings, capture: capture)
                     }
                 }
             } footer: {
@@ -37,6 +38,10 @@ struct ShortcutsFormSections: View {
                     Text("Conflicts")
                 }
             }
+        }
+        .onDisappear { capture.cancel() }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in
+            capture.cancel()
         }
     }
 
@@ -64,7 +69,7 @@ struct ShortcutsFormSections: View {
 
         init(_ shortcut: AirStatKit.KeyboardShortcut) {
             keyCode = shortcut.keyCode
-            modifierFlags = shortcut.modifierFlags
+            modifierFlags = UInt(shortcut.carbonModifierFlags)
             display = ShortcutDisplay.string(for: shortcut)
         }
 

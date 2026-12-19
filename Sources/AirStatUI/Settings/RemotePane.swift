@@ -115,7 +115,7 @@ public final class RemoteSharing {
 
 struct RemotePane: View {
     let settings: SettingsStore
-    @State private var input = ""
+    @Binding var input: String
     private let sharing = RemoteSharing.shared
     private var hosts: [String] { settings.settings.remoteHosts }
     private var name: String? { RemoteHost.fromAddress(input) }
@@ -125,23 +125,25 @@ struct RemotePane: View {
             Section {
                 ForEach(hosts, id: \.self) { host in
                     HStack {
-                        Label(host, systemImage: "desktopcomputer").lineLimit(1).help(host)
+                        Label(host, systemImage: "desktopcomputer").lineLimit(1).truncationMode(.middle).help(host)
                         Spacer()
+                        copyButton(host, label: "Copy " + host)
                         ConnectionTest(host: host)
                         Button {
                             settings.update { $0.remoteHosts.removeAll { $0 == host } }
                         } label: { Image(systemName: "minus.circle") }
-                        .buttonStyle(.borderless).accessibilityLabel("Remove " + host)
+                        .buttonStyle(.borderless).accessibilityLabel("Remove " + host).help("Remove " + host)
                     }
                 }
                 if hosts.count < RemoteHost.limit {
                     HStack {
                         TextField("Machine", text: $input, prompt: Text("studio.example.ts.net"))
-                            .labelsHidden().onSubmit(add)
+                            .labelsHidden().textFieldStyle(.roundedBorder)
+                            .accessibilityLabel("Remote machine address").onSubmit(add)
                         PasteButton(payloadType: String.self) { values in
                             if let value = values.first { input = value.trimmingCharacters(in: .whitespacesAndNewlines) }
                         }
-                        .labelStyle(.iconOnly)
+                        .labelStyle(.titleAndIcon)
                         .help("Paste machine address")
                         Button("Add", action: add).disabled(name == nil || hosts.contains(name ?? ""))
                     }

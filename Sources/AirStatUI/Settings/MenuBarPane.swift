@@ -9,7 +9,6 @@ struct MenuBarPane: View {
     @State private var dropTarget: MenuBarItemConfig.ID?
 
     private var items: [MenuBarItemConfig] { settings.settings.menuBar.items }
-    private var isVisible: Bool { settings.settings.menuBar.isVisible }
 
     private var availability: MetricAvailability {
         MetricAvailability(snapshot: SettingsPreview.snapshot(engine))
@@ -33,9 +32,8 @@ struct MenuBarPane: View {
             } header: {
                 Text("Readouts")
             } footer: {
-                SettingsFootnote("Drag to reorder. Choose a readout or its style to change it.")
+                SettingsFootnote("Drag to reorder or use the arrows. Choose a style to change its label options.")
             }
-            .disabled(!isVisible)
 
             Section {
                 Toggle("Combine into one menu bar item",
@@ -43,7 +41,6 @@ struct MenuBarPane: View {
             } footer: {
                 SettingsFootnote("Separate items can be moved independently and hidden individually when space is limited.")
             }
-            .disabled(!isVisible)
         }
         .settingsFormStyle()
     }
@@ -125,13 +122,13 @@ struct MenuBarPane: View {
             // infer. It also matches the desktop widget's module list, which is the same
             // list of the same metrics doing the same job.
             RowIconButton(systemName: "trash",
-                          help: items.count <= 1
-                              ? "The last readout cannot be removed."
+                          help: isLastEnabled(item)
+                              ? "Enable another readout before removing this one."
                               : "Remove \(item.metric.label) from the menu bar",
                           label: "Remove \(item.metric.label)") {
                 remove(item)
             }
-            .disabled(items.count <= 1)
+            .disabled(isLastEnabled(item))
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(item.metric.label)
@@ -297,7 +294,7 @@ struct MenuBarPane: View {
     /// has done since.
     private func remove(_ item: MenuBarItemConfig) {
         settings.update { s in
-            guard s.menuBar.items.count > 1 else { return }
+            guard s.menuBar.items.contains(where: { $0.id != item.id && $0.isEnabled }) else { return }
             s.menuBar.items.removeAll { $0.id == item.id }
         }
     }

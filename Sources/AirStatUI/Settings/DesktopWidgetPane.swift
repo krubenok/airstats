@@ -39,7 +39,6 @@ struct DesktopWidgetPane: View {
                         moduleList
                         moduleControls
                     }
-                    .disabled(!desktopWidget.isEnabled)
                 }
             } header: {
                 Text("Modules")
@@ -60,13 +59,12 @@ struct DesktopWidgetPane: View {
                 if desktopWidget.dimsWhenInactive {
                     SettingsSlider(title: "Faded opacity",
                                    value: settings.quantized(\.desktopWidget.inactiveOpacity, step: 0.05),
-                                   range: 0.15...1,
+                                   range: 0.15...desktopWidget.opacity,
                                    format: SettingsLabels.percent)
                 }
             } header: {
                 Text("Size & Transparency")
             }
-            .disabled(!desktopWidget.isEnabled)
 
             Section {
                 Picker("Position", selection: settings.binding(\.desktopWidget.corner)) {
@@ -88,7 +86,6 @@ struct DesktopWidgetPane: View {
             } header: {
                 Text("Position")
             }
-            .disabled(!desktopWidget.isEnabled)
 
             Section {
                 Picker("Layer", selection: settings.binding(\.desktopWidget.depth)) {
@@ -105,9 +102,6 @@ struct DesktopWidgetPane: View {
                     .font(.callout)
                     .foregroundStyle(Design.Palette.secondaryText)
             }
-            // Restore Defaults below stays live: a pane the user has switched off is
-            // still a pane they may want to put back the way it shipped.
-            .disabled(!desktopWidget.isEnabled)
 
         }
         .settingsFormStyle()

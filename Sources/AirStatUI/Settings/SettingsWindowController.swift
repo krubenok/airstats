@@ -35,6 +35,11 @@ public final class SettingsWindowController: NSObject, NSWindowDelegate {
     /// grant the alerts actually depend on rather than a second opinion.
     private let authority: NotificationAuthority?
     private var window: NSWindow?
+    private static let paneKey = "AirStats.lastSettingsPane"
+
+    static func restoredPane(in defaults: UserDefaults) -> SettingsTab {
+        defaults.string(forKey: paneKey).flatMap(SettingsTab.init(rawValue:)) ?? .general
+    }
 
     public init(engine: MetricsEngine, settings: SettingsStore,
                 authority: NotificationAuthority? = nil) {
@@ -56,6 +61,8 @@ public final class SettingsWindowController: NSObject, NSWindowDelegate {
         // settings window opens behind whatever the user was doing.
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
+        window.standardWindowButton(.zoomButton)?.isEnabled = false
+        window.toolbar?.allowsUserCustomization = false
     }
 
     /// Panes of forms, chart galleries and colour wells cost 12.6 MB of dirty,
@@ -70,12 +77,13 @@ public final class SettingsWindowController: NSObject, NSWindowDelegate {
     private func makeWindow() -> NSWindow {
         let window = SettingsWindow()
         let root = SettingsRootView(settings: settings, engine: engine,
-                                    authority: authority) { [weak window] tab in
+                                    authority: authority, initialTab: Self.restoredPane(in: .standard)) { [weak window] tab in
+            UserDefaults.standard.set(tab.rawValue, forKey: SettingsWindowController.paneKey)
             window?.title = tab.label
         }
         window.delegate = self
         window.title = "AirStats Settings"
-        window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
+        window.styleMask = [.titled, .closable, .resizable, .fullSizeContentView]
         window.isReleasedWhenClosed = false
         window.toolbarStyle = .unified
         window.contentViewController = NSHostingController(rootView: root)
@@ -92,7 +100,22 @@ public final class SettingsWindowController: NSObject, NSWindowDelegate {
         case .light: NSApp.appearance = NSAppearance(named: .aqua)
         case .dark: NSApp.appearance = NSAppearance(named: .darkAqua)
         }
-        NSApp.setActivationPolicy(settings.general.showsDockIcon ? .regular : .accessory)
+        let policy: NSApplication.ActivationPolicy = settings.general.showsDockIcon ? .regular : .accessory
+        if NSApp.activationPolicy() != policy {
+            NSApp.setActivationPolicy(policy)
+            NSApp.activate(ignoringOtherApps: true)
+        }
+    }
+
+    /// Imports, reloads and resets must apply the same live effects as edits.
+    static func applyLoadedSettings(_ store: SettingsStore) -> String? {
+        applyProcessPreferences(store.settings)
+        let requested = store.settings.general.launchAtLogin
+        if let error = LoginItem.synchronize(enabled: requested) {
+            store.update { $0.general.launchAtLogin = LoginItem.isEnabled }
+            return "Couldn’t update Open at Login. " + error.localizedDescription
+        }
+        return nil
     }
 }
 
@@ -107,6 +130,7 @@ struct SettingsRootView: View {
     /// Settings does and what `navigationTitle` used to give us for free.
     var onPaneChange: ((SettingsTab) -> Void)?
 
+    @State private var remoteDraft = ""
     @State private var tab: SettingsTab
 
     static let windowSize = NSSize(width: 820, height: 630)
@@ -176,13 +200,15 @@ struct SettingsRootView: View {
                 .background(item.tint.gradient, in: RoundedRectangle(cornerRadius: 6))
         }
         .padding(.vertical, 3)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
         .tag(item)
     }
 
     @ViewBuilder
     private var pane: some View {
         switch tab {
-        case .remote: RemotePane(settings: settings)
+        case .remote: RemotePane(settings: settings, input: $remoteDraft)
         case .general: GeneralPane(settings: settings)
         case .menuBar: MenuBarPane(settings: settings, engine: engine)
         case .appearance: AppearancePane(settings: settings)
