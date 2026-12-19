@@ -82,18 +82,34 @@ type Cache = Mutex<Option<Sample>>;
 // share one measurement. No timer is armed when there are no requests.
 async fn sample(cache: &Cache) -> Bytes {
     let mut slot = cache.lock().await;
-    let prev = match slot.as_ref() {
-        Some(s) if s.at.elapsed() < Duration::from_secs(2) => return s.json.clone(),
-        Some(s) if s.at.elapsed() <= Duration::from_secs(30) => s.counters,
-        _ => {
-            let baseline = platform::cpu();
-            tokio::time::sleep(Duration::from_millis(200)).await;
-            baseline
-        }
+    if let Some(s) = slot
+        .as_ref()
+        .filter(|s| s.at.elapsed() < Duration::from_secs(2))
+    {
+        return s.json.clone();
+    }
+    #[cfg(target_os = "macos")]
+    let local = platform::local_cpu();
+    #[cfg(not(target_os = "macos"))]
+    let local: Option<f64> = None;
+    let (counters, cpu) = if local.is_some() {
+        (None, local)
+    } else {
+        let prev = match slot.as_ref() {
+            Some(s) if s.at.elapsed() <= Duration::from_secs(30) && s.counters.is_some() => {
+                s.counters
+            }
+            _ => {
+                let baseline = platform::cpu();
+                tokio::time::sleep(Duration::from_millis(200)).await;
+                baseline
+            }
+        };
+        let counters = platform::cpu();
+        (counters, counters.zip(prev).and_then(|(b, a)| b.since(a)))
     };
-    let counters = platform::cpu();
     let mut data = platform::collect();
-    data.cpu = counters.zip(prev).and_then(|(b, a)| b.since(a));
+    data.cpu = cpu;
     let json = Bytes::from(serde_json::to_vec(&data).expect("numeric snapshot"));
     *slot = Some(Sample {
         at: Instant::now(),

@@ -193,6 +193,13 @@ public final class SamplingCore: @unchecked Sendable {
         self.systemSlot = SourceSlot(SystemInfoCollector())
     }
 
+    func setSharing(_ server: RemoteServer?) {
+        queue.async { [self] in
+            RemoteServer.connect(server, cpu: cpuSlot.source, memory: memorySlot.source,
+                                 disk: diskSlot.source, system: systemSlot.source)
+        }
+    }
+
     // MARK: Control
 
     public func start() {
@@ -495,3 +502,16 @@ protocol SlotErasing: AnyObject {
 }
 
 extension SourceSlot: SlotErasing {}
+
+extension RemoteServer {
+    // The caller owns the collectors and must switch them on their serial queue.
+    nonisolated public static func connect(_ server: RemoteServer?, cpu: CPUCollector,
+                                          memory: MemoryCollector, disk: DiskCollector,
+                                          system: SystemInfoCollector) {
+        let readers = server?.metrics
+        cpu.shared = readers
+        memory.shared = readers
+        disk.shared = readers
+        system.shared = readers
+    }
+}

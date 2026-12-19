@@ -31,6 +31,8 @@ public final class MemoryCollector: MetricSource {
     private var compressionCounter = CounterDelta()
     private var decompressionCounter = CounterDelta()
 
+    var shared: LocalMetrics?
+
     public init() {}
 
     public func start() {
@@ -159,6 +161,9 @@ public final class MemoryCollector: MetricSource {
 
     private func readVMStatistics() -> vm_statistics64_data_t? {
         var stats = vm_statistics64_data_t()
+        if let core = shared {
+            return core.vm(host, &stats, totalBytes) != 0 ? stats : nil
+        }
         var count = mach_msg_type_number_t(MemoryLayout<vm_statistics64_data_t>.size
                                            / MemoryLayout<integer_t>.size)
         let result = withUnsafeMutablePointer(to: &stats) {

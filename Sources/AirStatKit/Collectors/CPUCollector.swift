@@ -20,7 +20,7 @@ public final class CPUCollector: MetricSource {
     private static let threadCountInterval: TimeInterval = 3
 
     private var host: host_t = 0
-    /// Flat `coreCount * CPU_STATE_MAX` tick counters. The two buffers are swapped
+    /// Flat `coreCount * CPU_STATE_MAX` tick counters and deltas. Reused
     /// rather than reassigned so a 1 Hz collector never allocates on the tick path.
     private var previousTicks: [UInt32] = []
     private var currentTicks: [UInt32] = []
@@ -29,11 +29,14 @@ public final class CPUCollector: MetricSource {
     /// Reused across samples so enumerating processes does not allocate per sample.
     private var pidBuffer: [pid_t] = []
     private var ownPIDBuffer: [pid_t] = []
+    private var cachedProcessCount = 0
     private var cachedThreadCount = 0
     private var threadCountTakenAt: ContinuousClock.Instant?
     /// Cleared for good the first time the kernel refuses the zone query, so a sandbox
     /// that blocks it costs one failed call per session rather than one per sample.
     private var threadZoneReadable = true
+
+    var shared: LocalMetrics?
 
     public init() {}
 
@@ -60,62 +63,75 @@ public final class CPUCollector: MetricSource {
         cachedThreadCount = 0
     }
 
+    private func resizeTicks(_ count: Int) {
+        previousTicks = Array(repeating: 0, count: count * Self.stateCount)
+        currentTicks = Array(repeating: 0, count: count * Self.stateCount)
+    }
+
     public func collect(context: SampleContext) -> MetricState<CPUSnapshot> {
         if host == 0 { start() }
 
-        var coreCount: natural_t = 0
-        var info: processor_info_array_t?
-        var infoCount: mach_msg_type_number_t = 0
-        let result = host_processor_info(host, PROCESSOR_CPU_LOAD_INFO, &coreCount, &info, &infoCount)
-        guard result == KERN_SUCCESS, let info, coreCount > 0 else {
-            return .failure(.failed("host_processor_info: \(machMessage(result))"))
+        let reset = !hasBaseline || context.isFirstSample || context.didWakeFromSleep
+        let coreCount: Int
+        if let core = shared {
+            if previousTicks.isEmpty { resizeTicks(coreKinds.count) }
+            let length = previousTicks.count
+            let result = core.ticks(host, &previousTicks, &currentTicks, length, reset)
+            guard result > 0 else {
+                return .failure(.failed("host_processor_info: \(machMessage(-result))"))
+            }
+            coreCount = Int(result)
+            if coreCount * Self.stateCount != length {
+                resizeTicks(coreCount)
+                hasBaseline = false
+                return .pending
+            }
+        } else {
+            var count: natural_t = 0
+            var info: processor_info_array_t?
+            var size: mach_msg_type_number_t = 0
+            let result = host_processor_info(host, PROCESSOR_CPU_LOAD_INFO, &count, &info, &size)
+            guard result == KERN_SUCCESS, let info else {
+                return .failure(.failed("host_processor_info: \(machMessage(result))"))
+            }
+            defer { vm_deallocate(mach_task_self_, vm_address_t(UInt(bitPattern: info)),
+                                  vm_size_t(Int(size) * MemoryLayout<integer_t>.size)) }
+            coreCount = Int(count)
+            guard count > 0, Int(size) == coreCount * Self.stateCount else {
+                return .failure(.failed("incomplete CPU ticks"))
+            }
+            if previousTicks.count != Int(size) {
+                resizeTicks(coreCount)
+                hasBaseline = false
+            }
+            previousTicks.withUnsafeMutableBufferPointer { previous in
+                currentTicks.withUnsafeMutableBufferPointer { delta in
+                    for index in previous.indices {
+                        let tick = UInt32(bitPattern: info[index])
+                        delta[index] = tick &- previous[index]
+                        previous[index] = tick
+                    }
+                }
+            }
         }
-
-        let wanted = Int(coreCount) * Self.stateCount
-        if currentTicks.count != wanted { currentTicks = [UInt32](repeating: 0, count: wanted) }
-        for index in 0..<min(wanted, Int(infoCount)) {
-            currentTicks[index] = UInt32(bitPattern: info[index])
-        }
-        // The kernel hands back a freshly mapped VM region on every call; leaking it
-        // would cost this process a page per second for as long as AirStat runs.
-        vm_deallocate(mach_task_self_,
-                      vm_address_t(UInt(bitPattern: info)),
-                      vm_size_t(Int(infoCount) * MemoryLayout<integer_t>.size))
-
-        // Whatever this sample concludes, it becomes the baseline for the next one.
-        defer {
-            swap(&previousTicks, &currentTicks)
-            hasBaseline = true
-        }
-
-        // These counters are cumulative since boot, so the first sample after launch,
-        // after a wake, or after a core-count change can only establish a baseline —
-        // differencing against zero would report "average usage since boot" instead.
-        // `.pending`, not `.failed`: nothing has gone wrong, the reading simply does
-        // not exist yet and will on the next tick. The UI treats the two differently
-        // — a pending module holds its full height open, because it is about to be
-        // filled in, and a failed one collapses — so calling this a failure made the
-        // desktop widget open a row short and then jump.
-        guard hasBaseline, !context.isFirstSample, !context.didWakeFromSleep,
-              previousTicks.count == wanted else {
-            return .pending
-        }
+        defer { hasBaseline = true }
+        guard !reset && hasBaseline else { return .pending }
 
         var perCore: [CPULoad] = []
-        perCore.reserveCapacity(Int(coreCount))
+        perCore.reserveCapacity(coreCount)
         var totalUser = 0.0, totalSystem = 0.0, totalIdle = 0.0, totalNice = 0.0
         var performanceBusy = 0.0, performanceTotal = 0.0
         var efficiencyBusy = 0.0, efficiencyTotal = 0.0
-        let kindsUsable = coreKinds.count == Int(coreCount)
+        let kindsUsable = coreKinds.count == coreCount
 
-        for core in 0..<Int(coreCount) {
+        for core in 0..<coreCount {
             let base = core * Self.stateCount
             // Wrapping subtraction is correct here: the counters are 32-bit and roll
             // over after ~497 days of uptime, and one wrap differences exactly.
-            let user = Double(currentTicks[base + Int(CPU_STATE_USER)] &- previousTicks[base + Int(CPU_STATE_USER)])
-            let system = Double(currentTicks[base + Int(CPU_STATE_SYSTEM)] &- previousTicks[base + Int(CPU_STATE_SYSTEM)])
-            let idle = Double(currentTicks[base + Int(CPU_STATE_IDLE)] &- previousTicks[base + Int(CPU_STATE_IDLE)])
-            let nice = Double(currentTicks[base + Int(CPU_STATE_NICE)] &- previousTicks[base + Int(CPU_STATE_NICE)])
+            let user = Double(currentTicks[base + Int(CPU_STATE_USER)])
+            let system = Double(currentTicks[base + Int(CPU_STATE_SYSTEM)])
+            let idle = Double(currentTicks[base + Int(CPU_STATE_IDLE)])
+            let nice = Double(currentTicks[base + Int(CPU_STATE_NICE)])
             let span = user + system + idle + nice
 
             totalUser += user; totalSystem += system; totalIdle += idle; totalNice += nice
@@ -145,12 +161,15 @@ public final class CPUCollector: MetricSource {
             return .failure(.failed("no CPU ticks accrued since last sample"))
         }
 
-        var loadValues = [Double](repeating: 0, count: 3)
-        guard getloadavg(&loadValues, 3) == 3 else {
+        var loadValues = (0.0, 0.0, 0.0)
+        let loaded = withUnsafeMutablePointer(to: &loadValues) { values in
+            values.withMemoryRebound(to: Double.self, capacity: 3) { getloadavg($0, 3) }
+        }
+        guard loaded == 3 else {
             return .failure(.failed("getloadavg failed"))
         }
 
-        guard let processes = processCount(), let threads = threadCount(refresh: context.activity >= .panel) else {
+        guard refreshCounts(panel: context.activity >= .panel) else {
             return .failure(.failed("proc_listpids failed: \(errnoMessage())"))
         }
 
@@ -160,10 +179,10 @@ public final class CPUCollector: MetricSource {
                            idle: totalIdle / grandTotal,
                            nice: totalNice / grandTotal),
             perCore: perCore,
-            coreKinds: kindsUsable ? coreKinds : Array(repeating: .unknown, count: Int(coreCount)),
-            loadAverage: LoadAverage(one: loadValues[0], five: loadValues[1], fifteen: loadValues[2]),
-            processCount: processes,
-            threadCount: threads,
+            coreKinds: kindsUsable ? coreKinds : Array(repeating: .unknown, count: coreCount),
+            loadAverage: LoadAverage(one: loadValues.0, five: loadValues.1, fifteen: loadValues.2),
+            processCount: cachedProcessCount,
+            threadCount: cachedThreadCount,
             performanceBusy: performanceTotal > 0 ? performanceBusy / performanceTotal : nil,
             efficiencyBusy: efficiencyTotal > 0 ? efficiencyBusy / efficiencyTotal : nil))
     }
@@ -196,29 +215,25 @@ public final class CPUCollector: MetricSource {
         return kinds.count == logical ? kinds : unknown
     }
 
-    /// Exact, and cheap enough to run every sample: one `proc_listpids` costs ~0.01 ms
-    /// because the kernel only copies out a pid per process.
-    private func processCount() -> Int? {
-        listPIDs(&pidBuffer, filter: UInt32(PROC_ALL_PIDS), argument: 0)
-    }
-
-    /// Only the panel shows the count, and reading the zone table costs about 0.4 ms,
-    /// which is most of this collector. So with the panel shut the last count is kept,
-    /// and opening it forces a sample that refreshes it before it is drawn.
-    private func threadCount(refresh: Bool) -> Int? {
+    /// The process total is diagnostic only. Refresh both counts together
+    /// on the first reading and at panel cadence, never on every CPU tick.
+    private func refreshCounts(panel: Bool) -> Bool {
         if let taken = threadCountTakenAt,
-           !refresh || Monotonic.seconds(since: taken) < Self.threadCountInterval {
-            return cachedThreadCount
+           !panel || Monotonic.seconds(since: taken) < Self.threadCountInterval {
+            return true
         }
+        guard let processes = listPIDs(&pidBuffer, filter: UInt32(PROC_ALL_PIDS), argument: 0)
+        else { return false }
         var counted = threadZoneReadable ? liveThreadCount() : nil
         if counted == nil {
             threadZoneReadable = false
             counted = ownedThreadCount()
         }
-        guard let counted else { return nil }
+        guard let counted else { return false }
+        cachedProcessCount = processes
         cachedThreadCount = counted
         threadCountTakenAt = Monotonic.now
-        return counted
+        return true
     }
 
     /// The kernel keeps one `threads` zone element per live thread, so its element count

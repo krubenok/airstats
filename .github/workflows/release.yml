@@ -75,7 +75,7 @@ jobs:
         run: Scripts/release.sh prepare
       - name: Check packaged agent and Swift decoder
         run: |
-          swiftc Sources/AirStatKit/Core/Remote{,Server}.swift Scripts/AgentSmoke.swift -o "$RUNNER_TEMP/agent-smoke"
+          swiftc Sources/AirStatKit/Core/Remote{,Server}.swift Sources/AirStatKit/Collectors/LocalMetrics.swift Scripts/AgentSmoke.swift -o "$RUNNER_TEMP/agent-smoke"
           "$RUNNER_TEMP/agent-smoke" "$(swift build -c release --show-bin-path)/AirStats.app/Contents/Frameworks/libairstats_agent.dylib"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

@@ -19,6 +19,7 @@ fn start() -> io::Result<()> {
     }
     // Bind before returning so Swift reports success only for a live listener.
     let (runtime, listener) = super::bind()?;
+    super::platform::clear_local();
     let (stop, shutdown) = oneshot::channel();
     let worker = thread::Builder::new()
         .name("AirStats sharing".into())

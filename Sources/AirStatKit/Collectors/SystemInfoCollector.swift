@@ -24,6 +24,8 @@ public final class SystemInfoCollector: MetricSource {
     /// recomputes that field on every sample and leaves the rest untouched.
     private var identity: SystemInfoSnapshot?
 
+    var shared: LocalMetrics?
+
     public init() {}
 
     public func start() {
@@ -45,7 +47,7 @@ public final class SystemInfoCollector: MetricSource {
         // systemUptime is suspended while the machine sleeps, so after an overnight
         // sleep it under-reports by hours. uptime(1) uses the boot-time difference and
         // that is the number users compare against. Verified against uptime(1).
-        snapshot.uptime = max(0, Date().timeIntervalSince(snapshot.bootTime))
+        snapshot.uptime = shared?.uptime() ?? max(0, Date().timeIntervalSince(snapshot.bootTime))
         return .value(snapshot)
     }
 

@@ -72,6 +72,8 @@ public final class DiskCollector: MetricSource {
     private static let readsKey = kIOBlockStorageDriverStatisticsReadsKey as CFString
     private static let writesKey = kIOBlockStorageDriverStatisticsWritesKey as CFString
 
+    var shared: LocalMetrics?
+
     public init() {}
 
     public func start() {
@@ -284,7 +286,9 @@ extension DiskCollector {
     /// BSD device name and filesystem type, which the URL resource keys do not expose.
     private func deviceInfo(for path: String) -> (bsdName: String?, fileSystem: String?) {
         var info = statfs()
-        guard statfs(path, &info) == 0 else { return (nil, nil) }
+        if path == "/", let core = shared {
+            guard core.root(&info) else { return (nil, nil) }
+        } else if statfs(path, &info) != 0 { return (nil, nil) }
 
         let mountedFrom = withUnsafeBytes(of: &info.f_mntfromname) { raw in
             String(cString: raw.baseAddress!.assumingMemoryBound(to: CChar.self))

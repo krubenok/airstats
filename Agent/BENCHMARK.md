@@ -35,3 +35,25 @@ The final comparison used the arm64 slices of both universal release binaries. G
 | Active physical footprint | 4.24 MiB | 1.37 MiB |
 
 A separate check loaded the signed universal library through RemoteServer in five fresh minimal Swift hosts. The median increase over each host's pre-load baseline after serving one external loopback request was 0.83 MiB resident and 0.23 MiB physical footprint. After stop, 0.80 MiB resident and 0.20 MiB footprint remained. The library stays mapped to protect thread-local destructors. The worker and sockets are closed. These deltas are specific to the test host and do not measure the full SwiftUI application.
+
+## Sharing the Mac dashboard’s collectors
+
+Run `Scripts/benchmark-collectors.sh` from the repository root on an Apple silicon Mac with SwiftPM’s Swift Build backend, stable Rust, and port 9473 free. Disable any Serve route to the port first. The script builds the previous Swift collectors from dbac12a and the current checkout with release size optimization. It places the drivers in temporary app bundles and reports the build directory. The driver starts the actual in-process server only for sharing trials.
+
+The following medians come from six alternating pairs on one Mac. The CPU column measures process user and system time in microseconds per local sample. The memory columns show resident size and physical footprint at the end of each trial in MiB. Each trial warms the collectors, then takes 45 samples spaced 20 ms apart. The sharing case adds a local sample and a single HTTP request before those 45 samples. CPU and VM run on each panel tick. Disk and uptime run during warmup and on the extra sharing tick. The menu case exercises CPU alone after warmup. These figures cover the collector driver and exclude rendering, the rest of the app and the Python client.
+
+| Workload | CPU µs before → after | RSS MiB | Footprint MiB |
+| --- | ---: | ---: | ---: |
+| CPU, menu closed | 226 → 60 | 6.27 → 6.23 | 2.54 → 2.53 |
+| CPU and VM, panel | 241 → 70 | 8.30 → 8.20 | 3.68 → 3.57 |
+| Panel with sharing | 233 → 77 | 8.99 → 8.88 | 3.85 → 3.75 |
+
+Most of the CPU reduction comes from moving the diagnostic PID enumeration to the thread-count schedule. The first valid reading populates both counts. Panel updates refresh them at most once every three seconds. When the panel is closed, they retain the last values. CPU ticks and VM statistics keep their normal cadence.
+
+To isolate sharing, the second comparison uses the **same executable** with the optimized count schedule on both sides. It toggles whether the Swift collectors connect to Rust, taking 11 samples with one request across eight alternating pairs. CPU was 118 → 116 µs per sample, RSS 8.90 → 8.88 MiB and footprint 3.76 → 3.76 MiB. Treat those differences as noise. First-response latency with a fresh dashboard sample fell from 203.6 to 1.4 ms. The driver checks that the shared CPU fraction matches the dashboard down to 1e-9.
+
+Earlier menu-only prototypes that always loaded Rust added about 0.8 MiB RSS dynamically and 0.22 MiB statically. Both were rejected. The shipped path loads Rust only on opt-in. Swift still owns the schedule, local presentation, platform-specific details and fallback readers. Rust reuses fresh measurements for the remote endpoint and samples missing or expired data on demand.
+
+### One-second sampling check
+
+Four alternating pairs used the packaged universal libraries, with 11 panel samples spaced one second apart and fresh loopback requests on the first and last ticks. The driver calls the disk and system collectors on each of these ticks to exercise their caches. This cadence crosses the three-second process and thread count refresh interval. Median CPU was 475 → 256 µs/sample, RSS 9.00 → 8.94 MiB, physical footprint 3.868 → 3.875 MiB, and first request latency 204 → 1.1 ms. The median footprint shift is 8 KiB, half a page on this host and smaller than the variation across runs. Treat memory as unchanged. Individual CPU results overlap. These measurements establish no universal performance guarantee for other hardware or a running GUI.

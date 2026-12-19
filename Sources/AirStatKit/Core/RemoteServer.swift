@@ -12,6 +12,7 @@ public final class RemoteServer {
     private typealias Stop = @convention(c) () -> Void
     private let startServer: Start
     private let stopServer: Stop
+    let metrics: LocalMetrics
 
     public static let bundled = Bundle.main.privateFrameworksURL.flatMap {
         RemoteServer(library: $0.appendingPathComponent("libairstats_agent.dylib"))
@@ -19,8 +20,10 @@ public final class RemoteServer {
 
     init?(library: URL) {
         guard let handle = dlopen(library.path, RTLD_NOW | RTLD_LOCAL | RTLD_FIRST),
+              let metrics = LocalMetrics(handle: handle),
               let start = dlsym(handle, "airstats_start_v1"),
               let stop = dlsym(handle, "airstats_stop_v1") else { return nil }
+        self.metrics = metrics
         startServer = unsafeBitCast(start, to: Start.self)
         stopServer = unsafeBitCast(stop, to: Stop.self)
     }
