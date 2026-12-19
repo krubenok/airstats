@@ -63,6 +63,12 @@ public struct PanelRootView: View {
     @State private var overview = true
 
     private var content: some View {
+        ScrollViewReader { proxy in
+            panel(using: proxy)
+        }
+    }
+
+    private func panel(using proxy: ScrollViewProxy) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             if let pending = updates?.pending {
                 PanelUpdateRow(update: pending) { [updates] in
@@ -76,6 +82,8 @@ public struct PanelRootView: View {
             if !overview, let insight {
                 PanelInsightRow(insight: insight) { [layout, settings] in
                     let module = insight.kind.module
+                    // An already expanded module can still be below the fold.
+                    proxy.scrollTo(module, anchor: .top)
                     guard settings.settings.panel.collapsedModules.contains(module) else { return }
                     if let toggle = layout?.toggleModule {
                         toggle(module)
@@ -95,6 +103,7 @@ public struct PanelRootView: View {
                             if index > 0 { PanelSeparator(isVisible: separatorNeeded(before: index)) }
                             PanelModuleView(module: module, engine: engine, settings: settings,
                                             layout: layout, captionColumnWidth: captionColumnWidth)
+                                .id(module)
                         }
                     }
                 }
@@ -148,7 +157,7 @@ public struct PanelRootView: View {
 
     private var insight: PanelInsight? {
         PanelInsight.make(snapshot: engine.snapshot,
-                          recentCPU: engine.history.values(.cpuTotal),
+                          recentCPU: engine.history[.cpuTotal].recentValues(PanelInsight.cpuWindow),
                           formatter: MetricFormatter(settings: settings.settings.general))
     }
 
@@ -294,6 +303,7 @@ struct PanelInsightRow: View {
                 isHovering = hovering
             }
         }
+        .help(insight.text)
         .accessibilityLabel(insight.text)
         .accessibilityHint("Opens the \(insight.kind.module.label) module")
     }

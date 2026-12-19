@@ -233,7 +233,7 @@ private struct SwatchButton: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering in
-            withAnimation(Design.Motion.hover) { isHovering = hovering }
+            withAnimation(Design.Motion.respectingAccessibility(Design.Motion.hover)) { isHovering = hovering }
         }
         .popover(isPresented: $isPresented, arrowEdge: .bottom) {
             ColorPalette(current: current,
@@ -364,7 +364,7 @@ private struct ColorPalette: View {
 
     /// Sized to the preset grid: six 20pt dots with their hit padding, which is also
     /// a comfortable width for the square below them.
-    private static let width: CGFloat = 220
+    private static let width: CGFloat = 2 * Design.Space.l + 6 * 26 + 5 * Design.Space.m
 
     private func preset(_ entry: (name: String, color: Color)) -> some View {
         Button {

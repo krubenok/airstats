@@ -14,9 +14,27 @@ public enum OffscreenRenderer {
 
     public enum Surface: String, CaseIterable, Sendable {
         case menuBar, panel, desktopWidget, settings, networkDetail, sensorsDetail, clockDetail
+        case cpuDetail, memoryDetail, storageDetail, batteryDetail
+
+        var card: DashboardCard? {
+            switch self {
+            case .cpuDetail: .cpu
+            case .memoryDetail: .memory
+            case .storageDetail: .disk
+            case .batteryDetail: .battery
+            case .sensorsDetail: .sensors
+            case .clockDetail: .clock
+            case .networkDetail: .network
+            default: nil
+            }
+        }
 
         public var label: String {
             switch self {
+            case .cpuDetail: return "cpu-detail"
+            case .memoryDetail: return "memory-detail"
+            case .storageDetail: return "storage-detail"
+            case .batteryDetail: return "battery-detail"
             case .menuBar: return "menu-bar"
             case .panel: return "panel"
             case .sensorsDetail: return "sensors-detail"
@@ -106,8 +124,8 @@ public enum OffscreenRenderer {
         switch request.surface {
         case .menuBar:
             return renderMenuBar(request, appearance: appearance)
-        case .sensorsDetail, .clockDetail:
-            let card: DashboardCard = request.surface == .sensorsDetail ? .sensors : .clock
+        case .sensorsDetail, .clockDetail, .cpuDetail, .memoryDetail, .storageDetail, .batteryDetail:
+            guard let card = request.surface.card else { return nil }
             let inspector = CardDetail(card: card, engine: PreviewEngine.make(request),
                 settings: PreviewEngine.store(request), preview: true).contents.frame(width: card.width)
                 .fixedSize(horizontal: false, vertical: true)
@@ -120,7 +138,7 @@ public enum OffscreenRenderer {
             return renderer.nsImage
         case .networkDetail:
             let inspector = CardDetail(card: .network, engine: PreviewEngine.make(request),
-                settings: PreviewEngine.store(request)).frame(height: 536)
+                settings: PreviewEngine.store(request)).contents
                 .floatingSurface(in: RoundedRectangle(cornerRadius: 18))
                 .environment(\.rendersOffscreen, true)
             return renderHosted(inspector, appearance: appearance, width: 316, scale: request.scale)
@@ -340,7 +358,8 @@ enum PreviewEngine {
 
     static func store(_ request: OffscreenRenderer.Request) -> SettingsStore {
         let key = cacheKey(request)
-        if let existing = storeCache[key] { return existing }
+        if let existing = storeCache[key], existing.settings == request.settings { return existing }
+        engineCache[key] = nil
         // A temporary directory keeps rendering from touching the user's real settings.
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("AirStatRender-\(UUID().uuidString)")
@@ -352,8 +371,9 @@ enum PreviewEngine {
 
     static func make(_ request: OffscreenRenderer.Request) -> MetricsEngine {
         let key = cacheKey(request)
+        let settings = store(request)
         if let existing = engineCache[key] { return existing }
-        let engine = MetricsEngine(settingsStore: store(request))
+        let engine = MetricsEngine(settingsStore: settings)
         var snapshot = request.scenario.snapshot
         if request.settings.panel.startsWithOverview, var cpu = snapshot.cpu.value, cpu.perCore.count == 11 {
             cpu.perCore += Array(cpu.perCore.suffix(5))

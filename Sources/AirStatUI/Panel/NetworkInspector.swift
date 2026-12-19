@@ -161,10 +161,10 @@ struct NetworkInspector: View {
             }.insetTile()
             ForEach(connections.keys.sorted(), id: \.self) { key in
                 HStack {
-                    Label(key, systemImage: "lock.fill").lineLimit(1)
+                    Label(key, systemImage: "lock.fill").lineLimit(1).help(key)
                     Spacer()
                     if let date = connections[key], date != .distantPast {
-                        Text(format.compactUptime(max(0, -date.timeIntervalSinceNow)))
+                        Text(format.compactUptime(max(0, -date.timeIntervalSinceNow))).fixedSize()
                     }
                 }.insetTile()
             }
@@ -174,6 +174,8 @@ struct NetworkInspector: View {
                 else if !settings.settings.general.fetchesPublicIP {
                     Button("Enable lookup via ipify.org") { settings.update { $0.general.fetchesPublicIP = true } }
                         .buttonStyle(.link)
+                } else if let failure = net?.publicIP.failure, failure != .pending {
+                    UnavailableNote(failure)
                 } else { Text("Waiting for public address…").foregroundStyle(.secondary) }
             }.insetTile()
             VStack(alignment: .leading, spacing: 3) {
@@ -182,11 +184,11 @@ struct NetworkInspector: View {
                 if let v6 = link?.ipv6 { Text(v6).textSelection(.enabled).lineLimit(2).minimumScaleFactor(0.78) }
             }.insetTile()
             VStack(alignment: .leading, spacing: 4) {
-                HStack {
+                HStack(spacing: 4) {
                     heading("Processes")
                     Spacer()
-                    Text("↑").frame(width: 58)
-                    Text("↓").frame(width: 58)
+                    Text("Upload").frame(width: 64, alignment: .trailing)
+                    Text("Download").frame(width: 64, alignment: .trailing)
                 }
                 if let flows = rows {
                     if flows.isEmpty { Text("No traffic in this sample").foregroundStyle(.secondary) }
@@ -195,22 +197,25 @@ struct NetworkInspector: View {
                             let app = preview ? nil : NSRunningApplication(processIdentifier: flow.id)
                             if let icon = app?.icon { Image(nsImage: icon).resizable().frame(width: 15,height: 15) }
                             else { Image(systemName: "terminal").frame(width: 15) }
-                            Text(app?.localizedName ?? flow.name).lineLimit(1).truncationMode(.tail)
+                            let name = app?.localizedName ?? flow.name
+                            Text(name).lineLimit(1).help(name)
                             Spacer(minLength: 2)
-                            Text(format.networkRate(flow.up, compact: true)).frame(width: 60, alignment: .trailing)
-                            Text(format.networkRate(flow.down, compact: true)).frame(width: 60, alignment: .trailing)
+                            Text(format.networkRate(flow.up)).lineLimit(1)
+                                .minimumScaleFactor(0.8).frame(width: 64, alignment: .trailing)
+                            Text(format.networkRate(flow.down)).lineLimit(1)
+                                .minimumScaleFactor(0.8).frame(width: 64, alignment: .trailing)
                         }.font(.system(size: 11.5))
                     }
                 } else { Text(unavailable ? "Process counters unavailable" : "Measuring traffic…").foregroundStyle(.secondary) }
             }.insetTile()
             HStack {
-                ForEach(["com.apple.ActivityMonitor","com.apple.Terminal","com.apple.systempreferences","com.apple.Console"], id: \.self) { id in
-                    if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) {
-                        Button { NSWorkspace.shared.open(url) } label: {
-                            Image(nsImage: NSWorkspace.shared.icon(forFile: url.path))
-                                .resizable().frame(width: 21,height: 21).frame(maxWidth: .infinity)
-                        }.buttonStyle(.plain).help(url.deletingPathExtension().lastPathComponent)
-                    }
+                ForEach(Self.shortcuts, id: \.url) { shortcut in
+                    Button { NSWorkspace.shared.open(shortcut.url) } label: {
+                        Image(nsImage: shortcut.icon)
+                            .resizable().frame(width: 21, height: 21)
+                            .frame(maxWidth: .infinity, minHeight: 28)
+                            .contentShape(Rectangle())
+                    }.buttonStyle(.plain).help(shortcut.label).accessibilityLabel(shortcut.label)
                 }
             }.insetTile()
         }
@@ -232,11 +237,19 @@ struct NetworkInspector: View {
             while !Task.isCancelled {
                 let active = await Task.detached(priority: .utility) { NetworkExtras.connected() }.value
                 guard !Task.isCancelled else { return }
-                tunnels = active
+                if tunnels != active { tunnels = active }
                 try? await Task.sleep(for: .seconds(3))
             }
         }
     }
+
+    // Resolving bundle URLs and icons on every traffic sample hits the filesystem.
+    private static let shortcuts: [(url: URL, icon: NSImage, label: String)] =
+        ["com.apple.ActivityMonitor", "com.apple.Terminal", "com.apple.systempreferences", "com.apple.Console"]
+            .compactMap { id in
+                guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) else { return nil }
+                return (url, NSWorkspace.shared.icon(forFile: url.path), "Open " + url.deletingPathExtension().lastPathComponent)
+            }
 
     private func heading(_ label: String) -> some View {
         Text(label.uppercased()).font(.system(size: 11, weight: .semibold)).foregroundStyle(Color.accentColor)

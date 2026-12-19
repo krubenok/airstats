@@ -14,6 +14,18 @@ public struct CoreGrid: View {
     private let tint: Color
     private let height: CGFloat
     private let showsClusterLabels: Bool
+    private var clusterSlots: Int?
+
+    init(cluster: [CPULoad], widestCluster: Int, tint: Color) {
+        self.init(cores: cluster, tint: tint, height: 20, showsClusterLabels: false)
+        clusterSlots = max(cluster.count, widestCluster)
+    }
+
+    // Both rows get the same proposed width. Leave unused slots empty in the
+    // shorter row, and cap the slot size on machines with only a few cores.
+    static func clusterSlot(width: CGFloat, count: Int) -> CGFloat {
+        min(28, max(0, width) / CGFloat(max(1, count)))
+    }
 
     @Environment(\.metricFormatter) private var formatter
 
@@ -103,8 +115,9 @@ public struct CoreGrid: View {
         // Lay out in slot units: one slot per core plus a gap slot between clusters,
         // so the cluster break scales with the bars instead of being a magic number.
         let gaps = CGFloat(max(groups.count - 1, 0))
-        let slotWidth = size.width / (CGFloat(cores.count) + gaps * 0.6)
-        let barWidth = max(slotWidth - min(slotWidth * 0.28, Self.maximumGap), 2)
+        let slotWidth = clusterSlots.map { Self.clusterSlot(width: size.width, count: $0) }
+            ?? (size.width / (CGFloat(cores.count) + gaps * 0.6))
+        let barWidth = min(slotWidth, max(slotWidth - min(slotWidth * 0.28, Self.maximumGap), 2))
         let radius = min(barWidth / 2, Design.Radius.bar)
         var x: CGFloat = 0
 

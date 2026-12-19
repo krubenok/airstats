@@ -422,14 +422,14 @@ private struct DesktopWidgetHeaderRow: View {
             if let failure {
                 SwiftUI.Text(failure.shortLabel)
                     .font(Design.Text.caption)
-                    .foregroundStyle(Design.Palette.tertiaryText)
+                    .foregroundStyle(Design.Palette.secondaryText)
                     .lineLimit(1)
             } else if let value = readout.value {
                 SwiftUI.Text(value)
                     .font(Design.Text.desktopWidgetValue)
                     .foregroundStyle(Design.Palette.primaryText)
                     .lineLimit(1)
-                    .contentTransition(.numericText())
+                    .minimumScaleFactor(0.85).contentTransition(.numericText())
             }
         }
         // The short label says there is no reading; the tooltip and VoiceOver still
@@ -469,10 +469,10 @@ private struct DesktopWidgetDetailRow: View {
     let detail: DesktopWidgetDetail
 
     var body: some View {
-        HStack(spacing: Design.Space.rowGap) {
+        HStack(spacing: 0) {
             SwiftUI.Text(detail.label)
                 .font(Design.Text.caption)
-                .foregroundStyle(Design.Palette.tertiaryText)
+                .foregroundStyle(Design.Palette.secondaryText)
                 .lineLimit(1)
                 .truncationMode(.tail)
             Spacer(minLength: Design.Space.s)
@@ -480,7 +480,7 @@ private struct DesktopWidgetDetailRow: View {
                 .font(Design.Text.desktopWidgetDetailValue)
                 .foregroundStyle(Design.Palette.secondaryText)
                 .lineLimit(1)
-                .contentTransition(.numericText())
+                .minimumScaleFactor(0.85).contentTransition(.numericText())
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(detail.label)

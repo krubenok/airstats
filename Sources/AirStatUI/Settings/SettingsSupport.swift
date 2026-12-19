@@ -553,7 +553,7 @@ struct RowMenu<Content: View>: View {
         // and would throw away an explicit width.
         .fixedSize(horizontal: width == nil, vertical: false)
         .onHover { hovering in
-            withAnimation(Design.Motion.hover) { isHovering = hovering }
+            withAnimation(Design.Motion.respectingAccessibility(Design.Motion.hover)) { isHovering = hovering }
         }
         .accessibilityLabel(label)
     }
@@ -575,7 +575,7 @@ struct RowIconButton: View {
     @Environment(\.isEnabled) private var isEnabled
     @State private var isHovering = false
 
-    private static let side: CGFloat = 22
+    private static let side: CGFloat = 24
 
     var body: some View {
         Button(action: action) {
@@ -598,7 +598,7 @@ struct RowIconButton: View {
                          ? (isHovering ? Design.Palette.primaryText : Design.Palette.secondaryText)
                          : Design.Palette.quaternaryText)
         .onHover { hovering in
-            withAnimation(Design.Motion.hover) { isHovering = hovering }
+            withAnimation(Design.Motion.respectingAccessibility(Design.Motion.hover)) { isHovering = hovering }
         }
         .help(help)
         .accessibilityLabel(label)

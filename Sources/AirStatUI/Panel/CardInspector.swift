@@ -83,8 +83,8 @@ final class CardInspector {
 
     func stay() { delay?.cancel() }
     func leave() {
-        delay?.cancel()
         guard !pinned else { return }
+        delay?.cancel()
         delay = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(250))
             if !Task.isCancelled { self?.close() }
@@ -194,7 +194,8 @@ struct DashboardTile<Content: View>: View {
             if inside { inspector.hover(card, anchor: anchor, engine: engine, settings: settings) }
             else { inspector.leave() }
         }
-        .accessibilityHint("Show \(card.rawValue) details")
+        .accessibilityHint("Pin or unpin \(card.rawValue) details")
+        .accessibilityAddTraits(active ? .isSelected : [])
     }
 }
 
@@ -233,7 +234,7 @@ struct CardDetail: View {
                     VStack(alignment: .leading, spacing: 7) {
                         InspectorTitle(module.label)
                         PanelModuleView(module: module, engine: engine, settings: settings,
-                                        layout: expanded, captionColumnWidth: 0, inspectorTint: InstrumentInk.blue).detail
+                                        layout: expanded, captionColumnWidth: 0, inspectorTint: InstrumentInk.blue)
                     }.padding(.vertical, 3).insetTile()
                 }
             }

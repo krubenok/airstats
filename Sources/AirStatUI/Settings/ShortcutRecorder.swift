@@ -94,6 +94,7 @@ struct ShortcutRecorderField: View {
                     clear()
                 } label: {
                     Image(systemName: "xmark.circle.fill")
+                        .frame(width: 24, height: 24).contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)
                 .foregroundStyle(Design.Palette.tertiaryText)

@@ -157,7 +157,7 @@ struct NotificationsPane: View {
                 Stepper("", value: thresholdBinding(rule), in: range(for: rule.metric), step: 1)
                     .labelsHidden()
                     .accessibilityHidden(true)
-                Text(rule.metric.unitSuffix)
+                Text(rule.metric == .cpuTemperature ? "°C" : rule.metric.unitSuffix)
                     .foregroundStyle(Design.Palette.secondaryText)
             }
         }
@@ -166,7 +166,7 @@ struct NotificationsPane: View {
     private func summary(_ rule: ThresholdRule) -> String {
         let value = rule.metric == .thermalPressure
             ? (ThermalPressure(rawValue: Int(rule.threshold))?.label ?? "\(Int(rule.threshold))")
-            : "\(Int(rule.threshold))\(rule.metric.unitSuffix)"
+            : "\(Int(rule.threshold))\(rule.metric == .cpuTemperature ? "°C" : rule.metric.unitSuffix)"
         let sustained = rule.sustainedFor <= 0
             ? "as soon as it happens"
             : "after \(SettingsLabels.duration(rule.sustainedFor)) of it holding"
@@ -181,7 +181,7 @@ struct NotificationsPane: View {
         switch metric {
         case .cpuUsage, .memoryPressure, .batteryLow, .batteryFull: return "percent"
         case .diskFree: return "gigabytes"
-        case .cpuTemperature: return "degrees"
+        case .cpuTemperature: return "degrees Celsius"
         case .thermalPressure: return "level"
         }
     }

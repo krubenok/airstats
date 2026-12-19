@@ -33,13 +33,15 @@ struct CombinedOverview: View {
                     VStack(spacing: 4) {
                         HStack {
                             Text("BATTERY").foregroundStyle(.secondary)
+                            if let charge = p.percentage { Text(format.percentValue(charge)) }
                             Spacer()
                             if p.isCharging, let toFull = p.timeToFull { Text(format.duration(toFull) + " to full") }
                             else if !p.isPluggedIn, let time = p.timeToEmpty { Text(format.duration(time) + " remaining") }
                             else { Text(p.isPluggedIn ? "Power adapter" : "Battery power") }
                         }.font(.system(size: 11, weight: .medium))
-                        ProgressView(value: p.percentage ?? 0, total: 100).tint(blue)
-                            .help(p.percentage.map { format.percentValue($0) } ?? "—")
+                        if let charge = p.percentage {
+                            ProgressView(value: charge, total: 100).tint(blue)
+                        }
                     }
                 }
             }
@@ -90,8 +92,8 @@ struct CombinedOverview: View {
     private var cores: some View {
         let cpu = engine.cpu.value
         return VStack(spacing: 5) {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 5), count: 8), spacing: 4) {
-                if let cpu {
+            if let cpu, !cpu.perCore.isEmpty {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 5), count: 8), spacing: 4) {
                     ForEach(cpu.perCore.indices, id: \.self) { i in
                         let efficient = cpu.coreKinds.indices.contains(i) && cpu.coreKinds[i] == .efficiency
                         ring(cpu.perCore[i].busy, efficient ? pink : blue, width: 3)
@@ -99,9 +101,19 @@ struct CombinedOverview: View {
                             .help("Core \(i + 1) · \(format.percent(cpu.perCore[i].busy))")
                     }
                 }
-            }.frame(minHeight: 58)
-            row("Efficiency cores", cpu?.efficiencyBusy, pink)
-            row("Performance cores", cpu?.performanceBusy, blue)
+                let efficiency = cpu.efficiencyBusy
+                let performance = cpu.performanceBusy
+                if efficiency == nil && performance == nil {
+                    row("CPU", cpu.total.busy, blue)
+                } else {
+                    row("Efficiency cores", efficiency, pink)
+                    row("Performance cores", performance, blue)
+                }
+            } else {
+                Text("CPU")
+                Text(engine.cpu.failure?.message ?? "Waiting for CPU readings…")
+                    .foregroundStyle(.secondary).multilineTextAlignment(.center)
+            }
         }
     }
 
@@ -116,9 +128,12 @@ struct CombinedOverview: View {
 
     func networkGraph(expanded: Bool) -> some View {
         let n = engine.network.value
-        let up = engine.history.values(.networkUpload).suffix(80)
-        let down = engine.history.values(.networkDownload).suffix(80)
-        let peak = max(1, up.max() ?? 0, down.max() ?? 0)
+        let count = 80
+        let up = engine.history[.networkUpload].recentValues(count)
+        let down = engine.history[.networkDownload].recentValues(count)
+        let uploadPeak = up.max() ?? 0
+        let downloadPeak = down.max() ?? 0
+        let peak = max(1, uploadPeak, downloadPeak)
         return VStack(spacing: 6) {
             HStack {
                 rate("Upload", n?.uploadBytesPerSecond, pink)
@@ -126,22 +141,30 @@ struct CombinedOverview: View {
             }
             Canvas { ctx, size in
                 let mid = size.height / 2
+                let slot = size.width / CGFloat(count)
                 for (series, color, sign) in [(up, pink, -1.0), (down, blue, 1.0)] {
                     var bars = Path()
                     for (i, sample) in series.reversed().enumerated() {
+                        guard sample > 0 else { continue }
                         let h = mid * CGFloat(sample / peak)
-                        bars.addRect(CGRect(x: size.width * CGFloat(79-i)/80,
-                            y: sign < 0 ? mid-h : mid, width: size.width/80-1, height: h))
+                        bars.addRect(CGRect(x: slot * CGFloat(count - 1 - i),
+                            y: sign < 0 ? mid-h : mid, width: max(0, slot - 1), height: h))
                     }
                     ctx.fill(bars, with: .color(color))
                 }
             }.frame(height: expanded ? 78 : 43)
-            if expanded {
+            .overlay {
+                if up.isEmpty && down.isEmpty {
+                    Text(engine.network.failure?.message ?? "Collecting samples…")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            if expanded && (!up.isEmpty || !down.isEmpty) {
                 HStack {
-                    Text("Upload " + format.networkRate(Double(up.max() ?? 0)))
-                    Spacer()
-                    Text("Download " + format.networkRate(Double(down.max() ?? 0)))
-                }.font(.caption).foregroundStyle(.secondary).help("Peak rates over the visible interval")
+                    Text("↑ Peak " + format.networkRate(Double(uploadPeak)))
+                    Spacer(minLength: 4)
+                    Text("↓ Peak " + format.networkRate(Double(downloadPeak)))
+                }.lineLimit(1).minimumScaleFactor(0.8).font(.caption).foregroundStyle(.secondary).help("Peak rates over the visible interval")
             }
         }
     }
@@ -149,6 +172,7 @@ struct CombinedOverview: View {
     private func rate(_ title: String, _ value: Double?, _ color: Color) -> some View {
         VStack(spacing: 1) {
             Text(value.map { format.networkRate($0) } ?? "—").font(.system(size: 17, weight: .semibold))
+                .lineLimit(1).minimumScaleFactor(0.75)
             HStack(spacing: 3) { Circle().fill(color).frame(width: 8, height: 8); Text(title).font(.caption).foregroundStyle(.secondary) }
         }.frame(maxWidth: .infinity)
     }
@@ -179,16 +203,23 @@ struct CombinedOverview: View {
                 Text(title.uppercased()).font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary)
                 if let clock { Text(String(format: "%.2f GHz", clock)).font(.system(size: 10)).foregroundStyle(.secondary) }
             }
+            .lineLimit(1).minimumScaleFactor(0.75).frame(width: size - 14)
         }.frame(width: size, height: size).frame(maxWidth: .infinity)
     }
 
     private var storage: some View {
         let v = engine.disk.value?.rootVolume
+        let occupied = v.flatMap { volume -> Double? in
+            guard volume.totalBytes > 0 else { return nil }
+            return max(0, 1 - Double(volume.availableBytes) / Double(volume.totalBytes))
+        }
         return HStack {
-            ring(v?.usedFraction ?? 0, blue, width: 2).frame(width: 28, height: 28)
-                .overlay(Text(v.map { String(Int(($0.usedFraction * 100).rounded())) } ?? "—").font(.system(size: 10)))
+            ring(occupied ?? 0, blue, width: 2).frame(width: 36, height: 36)
+                .overlay(Text(occupied.map { format.percent($0) } ?? "—")
+                    .font(.system(size: 10)).lineLimit(1).minimumScaleFactor(0.8).padding(4))
             VStack(alignment: .leading, spacing: 2) {
                 Text(v?.name ?? "Startup disk").foregroundStyle(.secondary)
+                    .lineLimit(1).truncationMode(.middle).help(v?.name ?? "Startup disk")
                 Text(v.map { format.storage($0.availableBytes) + " available" } ?? "—")
             }
             Spacer()

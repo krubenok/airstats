@@ -37,14 +37,10 @@ public struct PanelInsight: Sendable, Equatable {
     public static func make(snapshot: SystemSnapshot, recentCPU: [Float],
                             formatter: MetricFormatter) -> PanelInsight? {
         let processes = snapshot.processes.value?.processes ?? []
-        let busiest = processes
-            .filter { $0.pid > 0 && $0.name != "kernel_task" }
-            .max { $0.cpuPercent < $1.cpuPercent }
-        let biggest = processes
-            .filter { $0.pid > 0 && $0.name != "kernel_task" }
-            .max { $0.memoryBytes < $1.memoryBytes }
+        let candidates = processes.lazy.filter { $0.pid > 0 && $0.name != "kernel_task" }
 
         func busiestSuffix() -> String {
+            let busiest = candidates.max { $0.cpuPercent < $1.cpuPercent }
             guard let busiest, busiest.cpuPercent >= 1 else { return "" }
             return ", \(busiest.name) \(formatter.unclampedPercent(busiest.cpuPercent, decimals: 0))"
         }
@@ -56,6 +52,7 @@ public struct PanelInsight: Sendable, Equatable {
 
         if let memory = snapshot.memory.value, memory.memoryPressure >= .warning {
             var text = "Memory pressure \(formatter.percent(memory.pressureFraction))"
+            let biggest = candidates.max { $0.memoryBytes < $1.memoryBytes }
             if let biggest { text += ", \(biggest.name) \(formatter.memory(biggest.memoryBytes))" }
             return PanelInsight(kind: .memory, text: text)
         }

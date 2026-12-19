@@ -247,7 +247,7 @@ public struct ReadoutRow: View {
     }
 
     public var body: some View {
-        HStack(spacing: Design.Space.rowGap) {
+        HStack(spacing: 0) {
             SwiftUI.Text(label)
                 .font(Design.Text.label)
                 .foregroundStyle(Design.Palette.secondaryText)
@@ -258,6 +258,7 @@ public struct ReadoutRow: View {
                 .font(Design.Text.value)
                 .foregroundStyle(Design.Palette.primaryText)
                 .lineLimit(1)
+                .minimumScaleFactor(0.85)
                 .contentTransition(.numericText())
         }
         .opacity(isDimmed ? 0.5 : 1)
@@ -289,7 +290,7 @@ public struct CapacityBar: View {
                     .fill(tint)
                     // Never let a non-zero value render as an invisible sliver; the
                     // minimum width keeps 0.4% readable as "a little" rather than "none".
-                    .frame(width: max(fraction > 0 ? height : 0, geometry.size.width * fraction))
+                    .frame(width: min(geometry.size.width, max(fraction > 0 ? height : 0, geometry.size.width * fraction)))
             }
         }
         .frame(height: height)
@@ -309,10 +310,10 @@ public struct UnavailableNote: View {
         HStack(spacing: Design.Space.s) {
             Image(systemName: symbol)
                 .font(.system(size: 10))
-                .foregroundStyle(Design.Palette.tertiaryText)
+                .foregroundStyle(Design.Palette.secondaryText)
             SwiftUI.Text(failure.message)
                 .font(Design.Text.caption)
-                .foregroundStyle(Design.Palette.tertiaryText)
+                .foregroundStyle(Design.Palette.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }

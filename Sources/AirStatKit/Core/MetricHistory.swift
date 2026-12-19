@@ -27,12 +27,18 @@ public struct SampleRing: Sendable, Equatable {
     public mutating func append(_ value: Double) { append(Float(value)) }
 
     /// Oldest-to-newest ordered samples. Allocates; call once per render, not per point.
-    public var values: [Float] {
-        guard count > 0 else { return [] }
-        return withUnsafeRuns { older, newer in
+    public var values: [Float] { recentValues(count) }
+
+    /// Copy only the visible tail. Keeping the ring itself in a drawing closure
+    /// would force a copy of its entire storage on the next append.
+    public func recentValues(_ limit: Int) -> [Float] {
+        guard count > 0, limit > 0 else { return [] }
+        return withUnsafeRuns { first, last in
+            let newer = UnsafeBufferPointer(rebasing: last.suffix(limit))
+            let older = UnsafeBufferPointer(rebasing: first.suffix(limit - newer.count))
             // One allocation and two memcpys. Appending the runs into a reserved array
             // instead costs about twice this, because each append re-checks capacity.
-            Array(unsafeUninitializedCapacity: older.count + newer.count) { out, initialized in
+            return Array(unsafeUninitializedCapacity: older.count + newer.count) { out, initialized in
                 guard let destination = out.baseAddress else { return }
                 if let source = older.baseAddress {
                     destination.initialize(from: source, count: older.count)

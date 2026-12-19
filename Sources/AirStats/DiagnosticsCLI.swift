@@ -80,7 +80,8 @@ enum DiagnosticsCLI {
       --verbose       print every sample, not just the last
       --menubar       sample as the menu bar does with the panel closed
 
-    Render surfaces:  menuBar, panel, desktopWidget, settings   (omit for all)
+    Render surfaces: menuBar, panel, desktopWidget, settings, cpuDetail, memoryDetail,
+      storageDetail, batteryDetail, networkDetail, sensorsDetail, clockDetail (omit for all)
     Render flags:
       --out DIR       output directory (default ./render)
       --scenario S    nominal | underLoad | charging | degraded | pending  (omit for all)

@@ -109,6 +109,7 @@ enum RenderCLI {
                     FileHandle.standardError.write(Data("--open wants a comma-separated list of module names\n".utf8))
                     exit(2)
                 }
+                settings.panel.startsWithOverview = false
                 settings.panel.collapsedModules.subtract(parsed)
             case "--sort":
                 index += 1

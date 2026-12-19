@@ -95,13 +95,13 @@ public struct HistoryChart: View {
         let window = self.window
         VStack(alignment: .leading, spacing: Design.Space.xxs) {
             plot(window)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(module.key.label) history")
+                .accessibilityValue(summary(window))
             axis(window)
             footer(window)
                 .padding(.top, Design.Space.xxs)
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(module.key.label) history")
-        .accessibilityValue(summary(window))
     }
 
     /// Where the pointer is, as a fraction of the window, and what is under it.
@@ -415,17 +415,22 @@ public struct HistoryChart: View {
             HistoryRangePicker(range: Binding(get: { resolvedRange }, set: { range = $0 }),
                                recentLabel: HistoryRange.label(forSpan: settings.historyDuration))
             Spacer(minLength: Design.Space.xs)
+            let tiers = statisticsTiers(window)
             ViewThatFits(in: .horizontal) {
-                ForEach(Array(statisticsTiers(window).enumerated()), id: \.offset) { _, tier in
+                ForEach(Array(tiers.enumerated()), id: \.offset) { _, tier in
                     SwiftUI.Text(tier)
                         .font(Design.Text.micro)
                         .foregroundStyle(Design.Palette.secondaryText)
                         .lineLimit(1)
                         .fixedSize()
                 }
+                SwiftUI.Text(tiers.last ?? "")
+                    .font(Design.Text.micro)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
             }
+            .accessibilityHidden(true)
         }
-        .accessibilityHidden(true)
     }
 
     /// Widest first, for `ViewThatFits`. While scrubbing the time and the value lead
@@ -558,16 +563,16 @@ struct QuietSegmentedControl<Value: Hashable>: View {
             selection = value
         } label: {
             SwiftUI.Text(label)
-                .font(Design.Text.micro.weight(selected ? .semibold : .regular))
+                .font(Design.Text.caption.weight(.medium))
                 .foregroundStyle(selected ? Design.Palette.primaryText : Design.Palette.secondaryText)
                 .padding(.horizontal, Design.Space.s)
-                .padding(.vertical, Design.Space.hairline)
+                .frame(minWidth: 32, minHeight: 22)
                 .background {
                     if selected {
                         Capsule(style: .continuous).fill(Design.Palette.track)
                     }
                 }
-                .contentShape(Capsule())
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])

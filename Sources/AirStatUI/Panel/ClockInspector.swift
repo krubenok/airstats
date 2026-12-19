@@ -32,7 +32,9 @@ struct ClockInspector: View {
                     InspectorTitle(CombinedOverview.offset(selected))
                     Spacer()
                     step(-1)
-                    Button("Now") { shift = 0 }.disabled(shift == 0)
+                    Button { shift = 0 } label: {
+                        Text("Now").frame(minHeight: 24).contentShape(Rectangle())
+                    }.disabled(shift == 0)
                         .help("Return to the current time")
                     step(1)
                 }.buttonStyle(.plain).padding(.horizontal, 5).padding(.bottom, 3)
@@ -47,7 +49,7 @@ struct ClockInspector: View {
                                 .frame(width: 26)
                             time(date, utc)
                         }
-                        .padding(.horizontal, 6).frame(height: 23)
+                        .padding(.horizontal, 6).frame(height: 24)
                         .foregroundStyle(delta == 0 ? Color.white : .primary)
                         .background(delta == 0 ? Color(red: 0.02, green: 0.4, blue: 0.89) : .primary.opacity(hovered == delta ? 0.08 : 0),
                                     in: RoundedRectangle(cornerRadius: 6))
@@ -66,7 +68,7 @@ struct ClockInspector: View {
     private func step(_ delta: Int) -> some View {
         Button { shift += delta } label: {
             Image(systemName: delta < 0 ? "chevron.left" : "chevron.right")
-                .font(.system(size: 11, weight: .bold)).frame(width: 19, height: 20)
+                .font(.system(size: 11, weight: .bold)).frame(width: 24, height: 24)
                 .contentShape(Rectangle())
         }.accessibilityLabel(delta < 0 ? "Previous hour" : "Next hour")
     }

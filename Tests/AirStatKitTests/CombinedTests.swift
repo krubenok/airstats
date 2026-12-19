@@ -74,10 +74,10 @@ extension CombinedTests {
     @MainActor @Test func inspectorDimensions() throws {
         let scratch = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: scratch) }
-        for surface in [OffscreenRenderer.Surface.sensorsDetail, .clockDetail] {
-            let card: DashboardCard = surface == .sensorsDetail ? .sensors : .clock
+        for surface in OffscreenRenderer.Surface.allCases {
+            guard let card = surface.card else { continue }
             for scenario in [OffscreenRenderer.Scenario.nominal, .underLoad, .degraded, .pending] {
-                let request = OffscreenRenderer.Request(surface: surface, scenario: scenario, isDark: true)
+                let request = OffscreenRenderer.Request(surface: surface, scenario: scenario, isDark: true, settings: .combined)
                 let file = try OffscreenRenderer.render(request, to: scratch)
                 let png = try Data(contentsOf: file)
                 let width = png[16..<20].reduce(0) { ($0 << 8) | Int($1) }
@@ -149,5 +149,35 @@ extension CombinedTests {
         for _ in 0..<100 where previews == 0 { try await Task.sleep(for: .milliseconds(10)) }
         #expect(previews == 1)
         #expect(snapshots == 1)
+    }
+}
+
+extension CombinedTests {
+    @Test("Visible samples match the history tail before and after wrap")
+    func recentSamples() {
+        var ring = SampleRing(capacity: 100)
+        var reference: [Float] = []
+        for i in 0..<230 {
+            for limit in [0, 1, 10, 80, 100, 120] {
+                #expect(ring.recentValues(limit) == Array(reference.suffix(min(100, limit))))
+            }
+            ring.append(Float(i))
+            reference.append(Float(i))
+        }
+    }
+
+    @MainActor @Test("Expanded widget respects both width limits", arguments: [160, 480])
+    func widgetWidths(width: Int) throws {
+        var settings = Settings.combined
+        settings.desktopWidget.width = Double(width)
+        settings.desktopWidget.modules = PanelModule.allCases
+        settings.desktopWidget.isCompact = false
+        settings.desktopWidget.showsHistoryChart = true
+        let request = OffscreenRenderer.Request(surface: .desktopWidget, scenario: .underLoad,
+                                                scale: 1, settings: settings)
+        let scratch = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        let png = try Data(contentsOf: OffscreenRenderer.render(request, to: scratch))
+        #expect(png[16..<20].reduce(0) { ($0 << 8) | Int($1) } == width)
     }
 }

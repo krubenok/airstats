@@ -88,15 +88,15 @@ extension PanelModuleView {
             if !cpu.perCore.isEmpty {
                 PanelCoreRow(label: "\(cpu.perCore.count) cores", loads: cpu.perCore,
                              busy: cpu.total.busy, tint: tint,
-                             slotWidth: PanelCoreRow.slotWidth(sharedAcross: cpu.perCore.count))
+                             widestCluster: cpu.perCore.count)
             }
         } else {
-            let slot = PanelCoreRow.slotWidth(sharedAcross: max(efficiency.count, performance.count))
+            let widest = max(efficiency.count, performance.count)
             VStack(alignment: .leading, spacing: Design.Space.xs) {
                 PanelCoreRow(label: "\(efficiency.count) E-cores", loads: efficiency,
-                             busy: cpu.efficiencyBusy, tint: tint, slotWidth: slot)
+                             busy: cpu.efficiencyBusy, tint: tint, widestCluster: widest)
                 PanelCoreRow(label: "\(performance.count) P-cores", loads: performance,
-                             busy: cpu.performanceBusy, tint: tint, slotWidth: slot)
+                             busy: cpu.performanceBusy, tint: tint, widestCluster: widest)
             }
         }
     }
@@ -230,7 +230,7 @@ extension PanelModuleView {
                     // Full width rather than a grid cell, the way the battery's adapter
                     // row is: a grid cell is half of 340pt and truncated "203.0.113…"
                     // after the label, and an IPv6 answer is three times longer again.
-                    ReadoutRow("Public IP", publicIP)
+                    ReadoutRow("Public IP", publicIP).textSelection(.enabled).help(publicIP)
                 }
                 if let wifi = network.wifi, let quality = wifi.signalQuality {
                     // The network's name labels its own signal bar; a row that said
@@ -313,27 +313,34 @@ extension PanelModuleView {
         let remaining = total > 0 ? Double(volume.availableBytes) / total : 0
         let occupied = volume.totalBytes > volume.availableBytes
             ? volume.totalBytes - volume.availableBytes : 0
-        return VStack(alignment: .leading, spacing: Design.Space.xs) {
-            HStack(spacing: Design.Space.xs) {
-                Text(volume.name)
-                    .font(Design.Text.label)
-                    .foregroundStyle(Design.Palette.primaryText)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                if volume.isEjectable {
-                    Image(systemName: "eject.fill")
-                        .font(Design.Text.micro)
-                        .foregroundStyle(Design.Palette.tertiaryText)
+        return Button {
+            NSWorkspace.shared.open(URL(fileURLWithPath: volume.path, isDirectory: true))
+        } label: {
+            VStack(alignment: .leading, spacing: Design.Space.xs) {
+                HStack(spacing: Design.Space.xs) {
+                    Text(volume.name)
+                        .font(Design.Text.label)
+                        .foregroundStyle(Design.Palette.primaryText)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    if volume.isEjectable {
+                        Image(systemName: "externaldrive")
+                            .font(Design.Text.micro)
+                            .foregroundStyle(Design.Palette.tertiaryText)
+                    }
+                    Spacer(minLength: Design.Space.m)
+                    Text("\(formatter.storage(occupied)) of \(formatter.storage(volume.totalBytes))")
+                        .font(Design.Text.caption.monospacedDigit())
+                        .foregroundStyle(Design.Palette.secondaryText)
+                        .lineLimit(1)
                 }
-                Spacer(minLength: Design.Space.m)
-                Text("\(formatter.storage(occupied)) of \(formatter.storage(volume.totalBytes))")
-                    .font(Design.Text.caption.monospacedDigit())
-                    .foregroundStyle(Design.Palette.secondaryText)
-                    .lineLimit(1)
+                CapacityBar(fraction: total > 0 ? 1 - remaining : 0, tint: PanelModuleView.barTint)
             }
-            CapacityBar(fraction: 1 - remaining, tint: PanelModuleView.barTint)
+            .contentShape(Rectangle())
         }
-        .accessibilityElement(children: .combine)
+        .buttonStyle(.plain)
+        .help("Open " + volume.name + " in Finder")
+        .accessibilityHint("Open in Finder")
     }
 
     // MARK: Battery
@@ -368,8 +375,11 @@ extension PanelModuleView {
                     .foregroundStyle(Design.Palette.primaryText)
                     .lineLimit(1)
                     .truncationMode(.tail)
+                    .help(accessory.name)
                 Spacer(minLength: Design.Space.m)
                 Text(accessoryValue(accessory))
+                    .minimumScaleFactor(0.85)
+                    .layoutPriority(1)
                     .font(Design.Text.caption.monospacedDigit())
                     .foregroundStyle(Design.Palette.secondaryText)
                     .lineLimit(1)
@@ -476,7 +486,7 @@ extension PanelModuleView {
                     .padding(.bottom, Design.Space.xs)
                 let ranked = topProcesses(processes)
                 if ranked.isEmpty {
-                    Text(sortKey == .diskIO ? "No disk activity" : "No power readings yet")
+                    Text(sortKey == .diskIO ? "No disk activity" : sortKey == .energy ? "No power readings yet" : "No processes in this sample")
                         .font(Design.Text.body)
                         .foregroundStyle(Design.Palette.secondaryText)
                 } else {
@@ -526,16 +536,28 @@ extension PanelModuleView {
                 .foregroundStyle(Design.Palette.primaryText)
                 .lineLimit(1)
                 .truncationMode(.tail)
+                .help(process.name)
             Spacer(minLength: Design.Space.m)
             Text(value)
                 .font(Design.Text.value)
                 .foregroundStyle(Design.Palette.primaryText)
                 .lineLimit(1)
+                .minimumScaleFactor(0.85)
                 .frame(width: PanelModuleView.processValueWidth, alignment: .trailing)
         }
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+        .contextMenu {
+            Button("Copy Process Name") { copy(process.name) }
+            Button("Copy PID (\(process.pid))") { copy(String(process.pid)) }
+        }
         .accessibilityLabel(process.name)
         .accessibilityValue(value)
+    }
+
+    private func copy(_ value: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(value, forType: .string)
     }
 
     /// A real icon for anything with a bundle, a symbol for everything else.

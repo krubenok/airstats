@@ -75,9 +75,18 @@ struct PanelModuleView: View {
     /// Reserved width for the process list's value column, sized for the widest
     /// reading it can hold ("412.6%", "4.3 GB") so the column never reflows as
     /// processes come and go.
-    static let processValueWidth: CGFloat = 52
+    static let processValueWidth: CGFloat = 70
 
+    // Mount the module itself in inspectors so SwiftUI installs historyRange.
     var body: some View {
+        if inspectorTint != nil {
+            detail
+        } else {
+            disclosure
+        }
+    }
+
+    private var disclosure: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
             detail
@@ -92,7 +101,8 @@ struct PanelModuleView: View {
     // MARK: Header
 
     private var header: some View {
-        Button(action: toggleCollapsed) {
+        let summary = self.summary
+        return Button(action: toggleCollapsed) {
             HStack(spacing: Design.Space.m) {
                 Image(systemName: "chevron.right")
                     .font(Design.Text.micro.weight(.semibold))
@@ -108,13 +118,14 @@ struct PanelModuleView: View {
                     .foregroundStyle(Design.Palette.secondaryText)
                     .lineLimit(1)
                 Spacer(minLength: Design.Space.s)
-                headlineValue
+                headlineValue(summary)
                     // The number outranks the gap in front of it: without this the
                     // `HStack` splits any shortfall between the `Spacer` and the value,
                     // so "7.4 GB" could render as "7.4…" with slack sitting unused to
                     // its left.
                     .layoutPriority(1)
             }
+            .frame(minHeight: 24)
             .padding(.horizontal, Design.Space.panelInset)
             .contentShape(Rectangle())
             .background(hoverHighlight)
@@ -142,7 +153,7 @@ struct PanelModuleView: View {
     }
 
     @ViewBuilder
-    private var headlineValue: some View {
+    private func headlineValue(_ summary: PanelSummary) -> some View {
         if let value = summary.value {
             HStack(alignment: .firstTextBaseline, spacing: Design.Space.xs) {
                 if let symbol = summary.symbol {
@@ -154,6 +165,7 @@ struct PanelModuleView: View {
                     .font(summary.emphasis == .measurement ? Design.Text.headline : Design.Text.value)
                     .foregroundStyle(Design.Palette.primaryText)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.8)
                     .contentTransition(.numericText())
                 // The qualifier sits in a shared column so it cannot push the number.
                 //

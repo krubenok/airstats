@@ -29,15 +29,15 @@ struct SensorInspector: View {
             MetricContent(engine.thermal) { t in
                 temperatures(t)
                 if !t.fans.isEmpty {
-                    HStack(spacing: 12) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), spacing: 12)], spacing: 8) {
                         ForEach(t.fans) { fan in
                             HStack(spacing: 8) {
                                 Image(systemName: "fanblades.fill").font(.system(size: 21))
                                     .foregroundStyle(fan.currentRPM > 0 ? blue : .secondary)
                                     .accessibilityHidden(true)
                                 VStack(alignment: .leading, spacing: 1) {
-                                    Text(fan.name).font(.system(size: 11)).foregroundStyle(.secondary)
-                                    Text(format.rpm(fan.currentRPM)).font(.system(size: 14, weight: .medium))
+                                    Text(fan.name).lineLimit(1).help(fan.name).font(.system(size: 11)).foregroundStyle(.secondary)
+                                    Text(format.rpm(fan.currentRPM)).lineLimit(1).minimumScaleFactor(0.8).font(.system(size: 14, weight: .medium))
                                 }
                             }.frame(maxWidth: .infinity).accessibilityElement(children: .combine)
                         }
@@ -106,7 +106,7 @@ struct SensorInspector: View {
                     Spacer(minLength: 0)
                     track(s.celsius / 100, s.category == .cpu ? pink : blue)
                         .frame(width: 72).help("Scale 0–100 °C")
-                    Text(format.temperature(s.celsius)).frame(width: 48, alignment: .trailing)
+                    Text(format.temperature(s.celsius)).lineLimit(1).minimumScaleFactor(0.85).frame(width: 54, alignment: .trailing)
                 }.accessibilityElement(children: .combine)
             }
         }.padding(.vertical, 2).insetTile()
@@ -116,7 +116,7 @@ struct SensorInspector: View {
         VStack(spacing: 7) {
             HStack {
                 InspectorTitle("GPU")
-                Text(gpu.name).foregroundStyle(.secondary).lineLimit(1)
+                Text(gpu.name).foregroundStyle(.secondary).lineLimit(1).help(gpu.name)
                 Spacer()
                 Text(gpu.utilization.map { format.percent($0) } ?? "—")
             }
