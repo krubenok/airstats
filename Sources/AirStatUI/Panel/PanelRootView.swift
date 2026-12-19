@@ -98,6 +98,9 @@ public struct PanelRootView: View {
             }
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: 0) {
+                    if !settings.settings.remoteHosts.isEmpty, engine.activity != .suspended {
+                        RemoteList(hosts: settings.settings.remoteHosts)
+                    }
                     if overview {
                         CombinedOverview(engine: engine, settings: settings)
                     } else {

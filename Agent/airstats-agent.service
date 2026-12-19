@@ -1,0 +1,16 @@
+[Unit]
+Description=AirStats loopback metrics agent
+
+[Service]
+ExecStart=/usr/local/bin/airstats-agent
+DynamicUser=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_INET AF_UNIX
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

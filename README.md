@@ -18,6 +18,8 @@ disk, battery, temperature, process and host statistics from the kernel and show
 three places: the menu bar itself, a panel that drops down when you click the status item,
 and a desktop widget you can leave on screen.
 
+Open **Settings → Remote** to [monitor Linux, Windows and macOS machines over a tailnet](Agent/README.md). The optional sharing agent requires Go 1.23 or later to build.
+
 It is built to be genuinely light. A menu bar monitor runs all day, every day, so AirStats
 holds a few megabytes and a fraction of a percent of one core rather than the tens of
 megabytes its peers take. It has no Dock icon, and reads the system through Mach, IOKit,

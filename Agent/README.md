@@ -1,0 +1,47 @@
+# Remote monitoring
+
+AirStats can watch up to 12 machines from the menu panel. Each machine runs the same small agent. The Mac app can watch other machines while sharing its own readings. Headless installations need no Mac, desktop session, database or cloud account beyond your existing tailnet.
+
+## Set up a machine
+
+1. Start the agent on the machine to be monitored. Choose **one** method.
+   - **Mac desktop** — In the bundled app, open **Settings → Remote → Share this Mac’s readings**. Sharing is off by default and stays local to this Mac. The agent exits with AirStats.
+   - **Headless** — Run the standalone executable for your OS and architecture. It runs in the foreground as an ordinary user. On Linux, make the downloaded binary executable with `chmod +x airstats-agent-linux-amd64` or its arm64 equivalent. On macOS, the standalone executable is also in `AirStats.app/Contents/Helpers/airstats-agent`. On Windows, run the corresponding .exe from PowerShell. A service manager can keep it running after logout.
+2. Check that your [tailnet policy](https://tailscale.com/docs/features/tailscale-serve) limits TCP 9474 on this machine to the intended viewers. Check `tailscale serve status` before using the port. Enable MagicDNS and HTTPS in your tailnet if necessary. On the monitored machine, run the following [Serve command](https://tailscale.com/docs/reference/tailscale-cli/serve) and follow any prompts.
+
+   ```sh
+   tailscale serve --bg --https=9474 http://127.0.0.1:9473
+   ```
+
+3. On the viewing Mac, add the full hostname from the printed address in **Settings → Remote**, for example `studio.example.ts.net`. Omit the scheme, port and path. Select **Test**, then open the menu panel. Hover over a row for the full hostname and uptime. A failed request clears the readings and retries with increasing delays up to a minute.
+
+The viewer also accepts a top-level setting before the first table in config.toml.
+
+```toml
+remoteHosts = ["studio.example.ts.net", "server.example.ts.net"]
+```
+
+## Access and troubleshooting
+
+The server binds to IPv4 loopback only. Local processes can read it. Tailscale Serve terminates HTTPS and enforces your tailnet access policy. **Anyone allowed to reach that port can read the metrics.** Do not enable Funnel or expose the listener through a public proxy. The custom header prevents simple browser requests and is not a password. No process names, addresses, files, serial numbers, credentials or hostnames are returned. There is no control API.
+
+For a local check on the monitored machine, run the first command. For a remote check, substitute your hostname in the second. Use curl.exe in Windows PowerShell.
+
+```sh
+curl -fsS -H 'X-AirStats: 1' http://127.0.0.1:9473/v1/stats
+curl -fsS -H 'X-AirStats: 1' https://studio.example.ts.net:9474/v1/stats
+```
+
+When retiring a host, remove the dedicated Serve route with `tailscale serve --https=9474 off` and stop the agent. Turning off sharing alone leaves the proxy pointing at port 9473. Another local program could subsequently claim that port. Removing a machine in the viewer only stops this viewer's requests.
+
+## Resource use and readings
+
+The agent sleeps between requests. It shares a two-second cache among clients. After 30 seconds idle the next request measures CPU over 200 milliseconds. Otherwise it measures between reads. The viewer waits ten seconds between successful requests while the panel is open. Testing a connection performs one request. The server can still answer when the Mac is locked and awake.
+
+Version 1 returns `os`, `uptime` in seconds, and fractions from 0 through 1 for `cpu`, `memory` and `disk`. Missing fields display a dash. CPU uses aggregate system counters. Windows systems with more than 64 logical processors may report just the calling processor group. Memory is an estimate based on available physical RAM on Windows, MemAvailable on Linux, and free plus inactive pages on macOS. It can differ from the local dashboard. Disk usage is based on space available to the agent on the root or Windows system volume. Run on the host for host readings. Container namespaces can change what is measured.
+
+## Build
+
+Go 1.23 or later is required. The agent uses only the standard library and native OS interfaces. On macOS, install Xcode command line tools for the Mach calls. Run `go test ./...` and `go build -trimpath -o airstats-agent .` from Agent, adding .exe to the output name on Windows. From the repository root, `Scripts/build-agents.sh` cross-compiles Linux and Windows executables for x86-64 and arm64 into dist/agents. `Scripts/build.sh release` builds a universal Mac app with the helper. A plain SwiftPM build supports viewing, but lacks the bundled helper.
+
+For unattended Linux operation, copy the appropriate executable to /usr/local/bin/airstats-agent and install [the example unit](airstats-agent.service) in /etc/systemd/system. Run `sudo systemctl daemon-reload` and `sudo systemctl enable --now airstats-agent`. Windows Task Scheduler can run the console program at startup under a dedicated account. For headless macOS use a launchd job with the absolute path to the standalone agent and no arguments.

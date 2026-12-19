@@ -14,7 +14,7 @@ import AirStatKit
 /// is findable and the bottom of another pane's scroll is not.
 public enum SettingsTab: String, CaseIterable, Identifiable, Sendable {
     case general
-    case menuBar, desktopWidget, notifications
+    case menuBar, desktopWidget, notifications, remote
     case appearance, shortcuts
     case about
 
@@ -26,6 +26,7 @@ public enum SettingsTab: String, CaseIterable, Identifiable, Sendable {
         case .menuBar: return "Menu Bar"
         case .appearance: return "Appearance"
         case .desktopWidget: return "Desktop Widget"
+        case .remote: return "Remote"
         case .notifications: return "Notifications"
         case .shortcuts: return "Shortcuts"
         case .about: return "About"
@@ -38,6 +39,7 @@ public enum SettingsTab: String, CaseIterable, Identifiable, Sendable {
         case .appearance: .purple
         case .menuBar: .blue
         case .desktopWidget: .teal
+        case .remote: .green
         case .notifications: .red
         case .shortcuts: .indigo
         case .about: .blue
@@ -50,6 +52,7 @@ public enum SettingsTab: String, CaseIterable, Identifiable, Sendable {
         case .menuBar: return "menubar.rectangle"
         case .appearance: return "paintpalette"
         case .desktopWidget: return "macwindow.on.rectangle"
+        case .remote: return "network"
         case .notifications: return "bell.badge"
         case .shortcuts: return "keyboard"
         case .about: return "info.circle"
@@ -66,7 +69,7 @@ public enum SettingsTab: String, CaseIterable, Identifiable, Sendable {
         case .desktopWidget: return [.desktopWidget]
         case .notifications: return [.notifications]
         case .shortcuts: return [.shortcuts]
-        case .about: return []
+        case .remote, .about: return []
         }
     }
 

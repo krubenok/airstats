@@ -10,6 +10,8 @@ modules and process lists. Use Settings to customize the item.
 The first launch uses a 3 second sample interval. Launch at login and public IP
 lookup default to off. Updates come from GitHub Releases.
 
+Open **Settings → Remote** to [monitor Linux, Windows and macOS machines over a tailnet](Agent/README.md). The optional sharing agent requires Go 1.23 or later to build.
+
 ## Configuration
 
 AirStats reads and writes `$XDG_CONFIG_HOME/airstats/config.toml`. An unset,

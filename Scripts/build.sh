@@ -92,6 +92,19 @@ fi
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Frameworks"
 cp "$MERGE_TMP/AirStats" "$APP/Contents/MacOS/AirStats"
+# A separate executable keeps the Go runtime out of the menu bar process.
+mkdir -p "$APP/Contents/Helpers"
+for arch in arm64 amd64; do
+  cpu="$arch"
+  if [ "$arch" = amd64 ]; then cpu=x86_64; fi
+  (cd Agent && GOARCH="$arch" CGO_ENABLED=1 CGO_CFLAGS="-arch $cpu" CGO_LDFLAGS="-arch $cpu" \
+    MACOSX_DEPLOYMENT_TARGET=14.0 go build -trimpath -ldflags="-s -w" -o "$MERGE_TMP/agent-$arch" .)
+done
+helper="$APP/Contents/Helpers/airstats-agent"
+lipo -create "$MERGE_TMP/agent-arm64" "$MERGE_TMP/agent-amd64" -output "$helper"
+chmod +x "$helper"
+codesign --force --sign - --timestamp=none "$helper"
+
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 

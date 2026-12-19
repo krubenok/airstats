@@ -56,6 +56,7 @@ enum RenderCLI {
             case "--expanded":
                 settings.desktopWidget.isCompact = false
                 expandedReadings = true
+                settings.remoteHosts = ["server.example.ts.net"]
                 settings.panel.worldClocks = ["Europe/London", "Asia/Kolkata", "Asia/Tokyo"]
             // Off by default, and the day silhouette is the tallest thing a widget
             // module can grow.

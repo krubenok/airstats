@@ -112,6 +112,7 @@ struct SettingsRootView: View {
                     destination(.menuBar)
                     destination(.desktopWidget)
                     destination(.notifications)
+                    destination(.remote)
                 }
                 Section {
                     destination(.shortcuts)
@@ -158,6 +159,7 @@ struct SettingsRootView: View {
     @ViewBuilder
     private var pane: some View {
         switch tab {
+        case .remote: RemotePane(settings: settings)
         case .general: GeneralPane(settings: settings)
         case .menuBar: MenuBarPane(settings: settings, engine: engine)
         case .appearance: AppearancePane(settings: settings)

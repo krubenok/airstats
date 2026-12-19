@@ -297,6 +297,15 @@ public final class SettingsStore {
     /// states that would leave the app unusable.
     nonisolated static func sanitize(_ input: Settings) -> Settings {
         var s = input
+        if !s.remoteHosts.isEmpty {
+            var seen = Set<String>()
+            s.remoteHosts = []
+            for raw in input.remoteHosts {
+                guard let name = RemoteHost.normalize(raw), seen.insert(name).inserted else { continue }
+                s.remoteHosts.append(name)
+                if s.remoteHosts.count == RemoteHost.limit { break }
+            }
+        }
         s.menuBar.items = s.menuBar.items.map { $0.sanitized() }
         if s.menuBar.items.isEmpty { s.menuBar.items = MenuBarSettings.defaultItems }
         // A user who disables every menu bar item still needs a way to open the app.

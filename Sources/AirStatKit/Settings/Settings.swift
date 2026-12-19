@@ -1019,6 +1019,7 @@ public struct Settings: Sendable, Codable, Equatable {
     public var desktopWidget: DesktopWidgetSettings
     public var notifications: NotificationSettings
     public var shortcuts: ShortcutSettings
+    public var remoteHosts: [String] = []
     public var theme: ThemeSettings
 
     public static let currentSchemaVersion = 1
@@ -1045,7 +1046,7 @@ public struct Settings: Sendable, Codable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case schemaVersion, general, menuBar, panel, charts, notifications
-        case shortcuts, theme
+        case shortcuts, theme, remoteHosts
         // Stored under the old name so an installed copy keeps its settings.
         case desktopWidget = "overlay"
     }
@@ -1061,6 +1062,7 @@ public struct Settings: Sendable, Codable, Equatable {
         notifications = c.value(.notifications, or: NotificationSettings())
         shortcuts = c.value(.shortcuts, or: ShortcutSettings())
         theme = c.value(.theme, or: ThemeSettings())
+        remoteHosts = c.value(.remoteHosts, or: [])
     }
 
     /// Collectors that must run to satisfy everything currently on screen.

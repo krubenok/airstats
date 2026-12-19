@@ -32,3 +32,9 @@ docs/*.md
 node_modules/
 package.json
 package-lock.json
+
+# Local headless agent builds
+/Agent/airstats-agent
+/Agent/airstats-agent.exe
+/Agent/agent
+/Agent/agent.exe

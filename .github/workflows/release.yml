@@ -28,6 +28,29 @@ jobs:
       - run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
       - run: uvx zizmor@1.25.2 --offline --format=github .github/workflows
 
+  agent:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: go vet ./...
+        working-directory: Agent
+      - run: go test ./...
+        working-directory: Agent
+      - if: runner.os == 'Linux'
+        run: Scripts/build-agents.sh
+      - if: runner.os == 'Linux'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: headless-agents
+          path: dist/agents/
+          if-no-files-found: error
+
   build:
     runs-on: macos-26
     timeout-minutes: 25
@@ -42,6 +65,10 @@ jobs:
           python3 -B Scripts/test_attribution.py
       - name: Build universal app and render fixture screenshots
         run: Scripts/release.sh prepare
+      - name: Check packaged agent and Swift decoder
+        run: |
+          swiftc Sources/AirStatKit/Core/Remote.swift Scripts/AgentSmoke.swift -o "$RUNNER_TEMP/agent-smoke"
+          "$RUNNER_TEMP/agent-smoke" "$(swift build -c release --show-bin-path)/AirStats.app/Contents/Helpers/airstats-agent"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: universal
@@ -58,7 +85,7 @@ jobs:
           retention-days: 30
 
   sign:
-    needs: [lint, build]
+    needs: [lint, build, agent]
     if: github.repository == 'krubenok/airstats' && github.event_name == 'push' && github.ref == 'refs/heads/combined'
     runs-on: macos-26
     timeout-minutes: 45
