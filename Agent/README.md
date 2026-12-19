@@ -4,10 +4,21 @@ AirStats can watch up to 12 machines from the menu panel. The standalone agent a
 
 ## Set up a machine
 
-1. Start the agent on the machine to be monitored. Choose **one** method.
-   - **Mac desktop** — In the bundled app, open **Settings → Remote → Share this Mac’s readings**. Sharing is off by default and stays local to this Mac. Sharing runs inside AirStats. Turning it off releases the listener, connections, cache and worker thread. The local Rust readers continue unchanged when sharing stops.
-   - **Headless** — Run the standalone executable for your OS and architecture. It runs in the foreground as an ordinary user. On Linux, make the downloaded binary executable with `chmod +x airstats-agent-linux-amd64` or its arm64 equivalent. For a headless Mac use the separate `airstats-agent-macos-universal` binary. On Windows, run the corresponding .exe from PowerShell. A service manager can keep it running after logout.
-2. Check that your [tailnet policy](https://tailscale.com/docs/features/tailscale-serve) limits TCP 9474 on this machine to the intended viewers. Check `tailscale serve status` before using the port. Enable MagicDNS and HTTPS in your tailnet if necessary. On the monitored machine, run the following [Serve command](https://tailscale.com/docs/reference/tailscale-cli/serve) and follow any prompts.
+First, connect Tailscale and check that your [tailnet policy](https://tailscale.com/docs/features/tailscale-serve) limits TCP 9474 to the intended viewers. Enable MagicDNS and HTTPS if needed.
+
+### Mac desktop
+
+1. In the bundled app, open **Settings → Remote** and click **Share via Tailscale**. This starts local sharing and configures Tailscale Serve. If Tailscale asks for approval, follow the link and try again.
+2. Copy the machine name shown under **This Mac**. On the viewing Mac, paste it into **Settings → Remote**, click **Add**, then **Test**.
+
+AirStats looks for Tailscale in Applications and the CLI in the standard Homebrew locations. Setup runs on demand without a resident helper. If you prefer to configure Serve yourself, turn on **Share locally on this Mac** and expand **Manual setup**. AirStats leaves pre-existing routes under your control.
+
+**Turning off sharing** removes a route AirStats created if the current Tailscale node and dedicated route still match. If Tailscale is offline or the route changed, local sharing stops and the route may need manual cleanup. Quitting AirStats stops the listener but leaves the background Serve route in place for the next launch. Turn off sharing before uninstalling or changing accounts.
+
+### Headless or manual setup
+
+1. For headless installations, run the standalone executable for your OS and architecture. It runs in the foreground as an ordinary user. On Linux, make the downloaded binary executable with `chmod +x airstats-agent-linux-amd64` or its arm64 equivalent. For a headless Mac use the separate `airstats-agent-macos-universal` binary. On Windows, run the corresponding .exe from PowerShell. A service manager can keep it running after logout.
+2. Check `tailscale serve status` before using port 9474. On the monitored machine, run the following [Serve command](https://tailscale.com/docs/reference/tailscale-cli/serve) and follow any prompts.
 
    ```sh
    tailscale serve --bg --https=9474 http://127.0.0.1:9473
@@ -32,7 +43,7 @@ curl -fsS -H 'X-AirStats: 1' http://127.0.0.1:9473/v1/stats
 curl -fsS -H 'X-AirStats: 1' https://studio.example.ts.net:9474/v1/stats
 ```
 
-When retiring a host, remove the dedicated Serve route with `tailscale serve --https=9474 off` and stop the agent. Turning off sharing alone leaves the proxy pointing at port 9473. Another local program could subsequently claim that port. Removing a machine in the viewer only stops this viewer's requests.
+For manual cleanup, verify that the route is dedicated to AirStats with `tailscale serve status`, remove it with `tailscale serve --https=9474 off`, then stop the agent. A leftover route still forwards to port 9473. Another local program could subsequently claim that port. Removing a machine in the viewer only stops this viewer's requests.
 
 ## Resource use and readings
 
