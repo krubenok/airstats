@@ -73,8 +73,7 @@ struct GeneralPane: View {
             } header: {
                 Text("Privacy")
             } footer: {
-                SettingsFootnote("Left off, the Network module shows your local "
-                                 + "addresses only and AirStats contacts nothing.")
+                SettingsFootnote("AirStats asks ipify.org for your public address only when this is on.")
             }
         }
         .settingsFormStyle()

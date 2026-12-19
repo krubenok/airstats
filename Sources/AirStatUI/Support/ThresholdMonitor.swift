@@ -47,10 +47,10 @@ public final class ThresholdMonitor {
         observationTask = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
-                let notificationsEnabled = self.settings.settings.notifications.isEnabled
+                let notificationsEnabled = self.hasActiveRules
                 let changes = ObservedChanges { [engine = self.engine, settings = self.settings] in
                     _ = settings.revision
-                    if settings.settings.notifications.isEnabled {
+                    if notificationsEnabled {
                         _ = engine.snapshot
                     }
                 }
@@ -59,7 +59,7 @@ public final class ThresholdMonitor {
                 for await _ in changes {
                     guard !Task.isCancelled else { return }
                     self.evaluate()
-                    guard self.settings.settings.notifications.isEnabled == notificationsEnabled else {
+                    guard self.hasActiveRules == notificationsEnabled else {
                         break
                     }
                 }
@@ -76,9 +76,14 @@ public final class ThresholdMonitor {
 
     // MARK: Evaluation
 
+    private var hasActiveRules: Bool {
+        let notifications = settings.settings.notifications
+        return notifications.isEnabled && notifications.rules.contains(where: \.isEnabled)
+    }
+
     private func evaluate() {
         let notifications = settings.settings.notifications
-        guard notifications.isEnabled else {
+        guard hasActiveRules else {
             evaluator.reset()
             return
         }

@@ -244,3 +244,37 @@ struct ThresholdReadingTests {
         #expect(ThresholdEvaluator.readings(from: .empty).isEmpty)
     }
 }
+
+extension ThresholdEvaluatorTests {
+    @Test("GPU and battery health read existing values in percentage points")
+    func additionalThresholds() {
+        let snapshot = SnapshotFixtures.underLoad
+        let values = ThresholdEvaluator.readings(from: snapshot)
+        #expect(values[.gpuUsage] == snapshot.gpu.value!.primary!.utilization! * 100)
+        #expect(values[.batteryHealth] == snapshot.power.value!.healthPercent)
+        var evaluator = ThresholdEvaluator()
+        let gpu = rule(.gpuUsage, threshold: 90, sustainedFor: 10)
+        #expect(run(&evaluator, rule: gpu, value: 96, from: 0, seconds: 8).isEmpty)
+        #expect(run(&evaluator, rule: gpu, value: 96, from: 8, seconds: 6).count == 1)
+
+        let health = rule(.batteryHealth, threshold: 80, sustainedFor: 0, cooldown: 60)
+        #expect(run(&evaluator, rule: health, value: 80, from: 20, seconds: 180).count == 1)
+        #expect(run(&evaluator, rule: health, value: 90, from: 200, seconds: 2).isEmpty)
+        #expect(run(&evaluator, rule: health, value: 75, from: 202, seconds: 2).count == 1)
+    }
+
+    @Test("New rules keep collectors idle until enabled")
+    func optInSources() {
+        var settings = Settings.combined
+        settings.menuBar.items = [MenuBarItemConfig(metric: .cpuUsage, style: .text)]
+        settings.notifications.isEnabled = true
+        func required() -> Set<CollectorID> {
+            settings.requiredSources(panelVisible: false, desktopWidgetVisible: false)
+        }
+        #expect(required() == [.cpu, .system])
+        settings.notifications.rules = [rule(.gpuUsage, threshold: 80)]
+        #expect(required() == [.cpu, .gpu, .system])
+        settings.notifications.rules = [rule(.batteryHealth, threshold: 80)]
+        #expect(required() == [.cpu, .power, .system])
+    }
+}

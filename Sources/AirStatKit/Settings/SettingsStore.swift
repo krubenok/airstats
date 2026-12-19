@@ -123,15 +123,24 @@ public final class SettingsStore {
     }
 
     public func resetSection(_ section: SettingsSection) {
+        let defaults = Settings.combined
         update { s in
             switch section {
-            case .general: s.general = GeneralSettings()
-            case .menuBar: s.menuBar = MenuBarSettings()
-            case .charts: s.charts = ChartSettings()
+            case .general:
+                let appearance = s.general.appearance
+                s.general = defaults.general
+                s.general.appearance = appearance
+            case .menuBar: s.menuBar = defaults.menuBar
+            case .charts:
+                s.charts = defaults.charts
+                s.panel.showsHistoryChart = defaults.panel.showsHistoryChart
+                s.panel.startsWithOverview = defaults.panel.startsWithOverview
             case .desktopWidget: s.desktopWidget = DesktopWidgetSettings()
             case .notifications: s.notifications = NotificationSettings()
             case .shortcuts: s.shortcuts = ShortcutSettings()
-            case .theme: s.theme = ThemeSettings()
+            case .theme:
+                s.theme = defaults.theme
+                s.general.appearance = defaults.general.appearance
             }
         }
     }

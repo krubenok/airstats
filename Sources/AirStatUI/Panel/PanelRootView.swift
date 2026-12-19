@@ -57,6 +57,9 @@ public struct PanelRootView: View {
             Color.clear.frame(width: PanelSettings.width, height: 1)
         } else {
             content
+                .onChange(of: settings.settings.panel.startsWithOverview, initial: true) { _, value in
+                    if overview != value { overview = value }
+                }
         }
     }
 

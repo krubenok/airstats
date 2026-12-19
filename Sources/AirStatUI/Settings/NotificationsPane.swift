@@ -170,7 +170,10 @@ struct NotificationsPane: View {
         let sustained = rule.sustainedFor <= 0
             ? "as soon as it happens"
             : "after \(SettingsLabels.duration(rule.sustainedFor)) of it holding"
-        return "Notifies \(sustained), then not again for \(SettingsLabels.duration(rule.cooldown)). Threshold: \(value). Needs the \(rule.metric.requiredSource.label) collector, which this rule keeps running."
+        let repeatPolicy = rule.metric.notifiesOncePerEpisode
+            ? "Alerts once until the condition clears."
+            : "Waits \(SettingsLabels.duration(rule.cooldown)) before repeating."
+        return "Notifies \(sustained) at \(value). \(repeatPolicy) Keeps the \(rule.metric.requiredSource.label) collector running."
     }
 
     private func accessibilityValue(_ rule: ThresholdRule) -> String {
@@ -179,7 +182,7 @@ struct NotificationsPane: View {
 
     private func unitName(_ metric: ThresholdMetric) -> String {
         switch metric {
-        case .cpuUsage, .memoryPressure, .batteryLow, .batteryFull: return "percent"
+        case .cpuUsage, .gpuUsage, .memoryPressure, .batteryLow, .batteryFull, .batteryHealth: return "percent"
         case .diskFree: return "gigabytes"
         case .cpuTemperature: return "degrees Celsius"
         case .thermalPressure: return "level"
@@ -188,7 +191,7 @@ struct NotificationsPane: View {
 
     private func range(for metric: ThresholdMetric) -> ClosedRange<Double> {
         switch metric {
-        case .cpuUsage, .memoryPressure, .batteryLow, .batteryFull: return 1...100
+        case .cpuUsage, .gpuUsage, .memoryPressure, .batteryLow, .batteryFull, .batteryHealth: return 1...100
         case .diskFree: return 1...500
         case .cpuTemperature: return 40...110
         case .thermalPressure: return 0...3

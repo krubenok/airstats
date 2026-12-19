@@ -232,3 +232,28 @@ by itself so other tests are outside the CPU measurement. It prints
 elapsed time to first data, CPU time and row counts. CPU and memory share
 the same measurement. The network CPU column covers child process time.
 The 125 ms pointer dwell and window rendering are outside this test.
+
+## Inspectors and settings
+
+Choose **Settings → Appearance → Panel** to start in Overview or Details.
+Click an Overview tile to pin its inspector. Click the tile again to close it.
+
+- **Clock** — Use the plus button to search cities or time zone regions. Save up to eight clocks. Moving the selected hour updates every city for that instant, including daylight saving changes. Choose **Now** to return.
+- **Network** — Expand the connection row for session totals, interface counters, Wi-Fi channel and link speed, and active interface addresses and rates. Session totals cover sampled traffic. Interfaces can reset, and VPN traffic may also cross a physical link, so adding all interface rates can double count traffic.
+- **Storage** — Expand **Drive activity and capacity** for read and write operations per second, cumulative device counters, filesystem names, available capacity and purgeable space. Click a volume to open it in Finder.
+- **Battery** — Expand **Power and capacity** for the electrical, temperature and capacity readings your hardware supplies.
+- **Notifications** — GPU usage and battery health rules are off by default. Enabling a rule keeps its collector active while the menu is closed. Battery health measures maximum capacity relative to design capacity, independently of the current charge.
+
+To configure clocks in TOML, use time zone identifiers in display order.
+
+```toml
+[panel]
+startsWithOverview = true
+worldClocks = ["America/New_York", "Europe/London", "Asia/Tokyo"]
+```
+
+### Feature comparison
+
+[**iStat Menus**](https://bjango.com/mac/istatmenus/) provides detailed connections, GPU rules, world clocks and power readings. [**Stats**](https://github.com/exelban/stats) includes multiple time zones and hardware monitors. [**MenuBar Stats**](https://www.seense.com/menubarstats/) includes battery-health alerts and device controls. AirStats uses its existing snapshots and clock timeline for the features above. It does not probe internet reachability, poll weather services, monitor S.M.A.R.T. status, change fan speeds or manage Bluetooth connections.
+
+For fixture previews of these inspectors, run `AirStats --render clockDetail networkDetail storageDetail batteryDetail --expanded`. This uses example cities and does not modify your settings.

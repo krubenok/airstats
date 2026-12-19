@@ -82,6 +82,7 @@ public enum OffscreenRenderer {
         /// Live readings with no history behind them: the first seconds after launch,
         /// when every chart is still collecting.
         public var withoutHistory: Bool
+        public var expandedReadings = false
 
         public init(surface: Surface, scenario: Scenario = .nominal, isDark: Bool = false,
                     scale: CGFloat = 2, settings: AirStatKit.Settings = AirStatKit.Settings(),
@@ -131,6 +132,7 @@ public enum OffscreenRenderer {
                 .fixedSize(horizontal: false, vertical: true)
                 .floatingSurface(in: RoundedRectangle(cornerRadius: 18))
                 .environment(\.rendersOffscreen, true)
+                .environment(\.previewsExtraReadings, request.expandedReadings)
                 .environment(\.colorScheme, request.isDark ? .dark : .light)
                 .environment(\.displayScale, request.scale)
             let renderer = ImageRenderer(content: inspector)
@@ -141,6 +143,7 @@ public enum OffscreenRenderer {
                 settings: PreviewEngine.store(request)).contents
                 .floatingSurface(in: RoundedRectangle(cornerRadius: 18))
                 .environment(\.rendersOffscreen, true)
+                .environment(\.previewsExtraReadings, request.expandedReadings)
             return renderHosted(inspector, appearance: appearance, width: 316, scale: request.scale)
         case .panel:
             return renderHosted(PanelPreviewHost(request: request), appearance: appearance,
@@ -149,8 +152,19 @@ public enum OffscreenRenderer {
             return renderHosted(DesktopWidgetPreviewHost(request: request), appearance: appearance,
                                 width: request.settings.desktopWidget.width, scale: request.scale)
         case .settings:
-            return renderHosted(SettingsPreviewHost(request: request), appearance: appearance,
-                                width: 620, scale: request.scale)
+            // The native sidebar is an NSTableView. Attach it to a window so
+            // AppKit materializes visible rows without ever ordering it front.
+            let window = NSWindow(contentRect: NSRect(origin: .zero, size: SettingsRootView.windowSize),
+                                  styleMask: [.titled, .closable, .resizable, .fullSizeContentView],
+                                  backing: .buffered, defer: false)
+            window.appearance = appearance
+            window.toolbarStyle = .unified
+            window.contentViewController = NSHostingController(rootView: SettingsPreviewHost(request: request))
+            window.setContentSize(SettingsRootView.windowSize)
+            window.layoutIfNeeded()
+            guard let view = window.contentView?.superview else { return nil }
+            view.layoutSubtreeIfNeeded()
+            return capture(view, size: view.bounds.size, scale: request.scale)
         }
     }
 
@@ -222,7 +236,10 @@ public enum OffscreenRenderer {
                           height: max(fitting.height, 1))
         hosting.frame = NSRect(origin: .zero, size: size)
         hosting.layoutSubtreeIfNeeded()
+        return capture(hosting, size: size, scale: scale)
+    }
 
+    private static func capture(_ hosting: NSView, size: NSSize, scale: CGFloat) -> NSImage? {
         guard let rep = scaledRep(size: size, scale: scale) else { return nil }
         hosting.cacheDisplay(in: hosting.bounds, to: rep)
         let image = NSImage(size: size)
@@ -340,12 +357,8 @@ private struct SettingsPreviewHost: View {
         // all four scenario renders were byte-identical.
         SettingsRootView(settings: PreviewEngine.store(request),
                          engine: PreviewEngine.make(request))
-            // The window's glass, stood in for the same way the panel's is: its real
-            // glass draws nothing offscreen, so without this the whole settings render
-            // is content floating on transparency.
-            .floatingSurface(in: RoundedRectangle(cornerRadius: Design.Radius.panel,
-                                                  style: .continuous))
-            .clipShape(RoundedRectangle(cornerRadius: Design.Radius.panel, style: .continuous))
+            .frame(width: SettingsRootView.windowSize.width, height: SettingsRootView.windowSize.height)
+            .background(Color(nsColor: .windowBackgroundColor))
             .environment(\.rendersOffscreen, true)
     }
 }

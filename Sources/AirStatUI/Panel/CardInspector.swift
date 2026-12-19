@@ -225,9 +225,9 @@ struct CardDetail: View {
                 SensorInspector(engine: engine, settings: settings)
             case .clock:
                 if preview {
-                    ClockInspector(now: Date(timeIntervalSince1970: 1_797_578_100))
+                    ClockInspector(now: Date(timeIntervalSince1970: 1_797_578_100), settings: settings)
                 } else {
-                    TimelineView(.everyMinute) { tick in ClockInspector(now: tick.date) }
+                    TimelineView(.everyMinute) { tick in ClockInspector(now: tick.date, settings: settings) }
                 }
             default:
                 ForEach(card.modules, id: \.self) { module in

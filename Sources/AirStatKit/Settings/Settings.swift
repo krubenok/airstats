@@ -379,6 +379,8 @@ public enum PanelModule: String, Sendable, Codable, CaseIterable, Equatable, Has
 public struct PanelSettings: Sendable, Codable, Equatable {
     /// Modules the user has collapsed to just their summary row.
     public var startsWithOverview = false
+    public var worldClocks: [String] = []
+    public static let maximumClocks = 8
     public var collapsedModules: Set<PanelModule>
     /// Draw the history chart under an expanded module's rows.
     public var showsHistoryChart: Bool
@@ -450,7 +452,7 @@ public struct PanelSettings: Sendable, Codable, Equatable {
     /// `processSort` rather than the old `processSortKey`, which files from before the
     /// panel pane was removed may still carry with a key this list no longer offers.
     private enum CodingKeys: String, CodingKey {
-        case startsWithOverview, collapsedModules, showsHistoryChart, processSort
+        case startsWithOverview, worldClocks, collapsedModules, showsHistoryChart, processSort
     }
 
     /// Decoded leniently, and settings files written before the panel pane was removed
@@ -459,6 +461,12 @@ public struct PanelSettings: Sendable, Codable, Equatable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         startsWithOverview = c.value(.startsWithOverview, or: false)
+        let zones = c.value(.worldClocks, or: [String]())
+        for id in zones where worldClocks.count < Self.maximumClocks {
+            if !worldClocks.contains(id), TimeZone(identifier: id) != nil {
+                worldClocks.append(id)
+            }
+        }
         collapsedModules = Self.accordion(c.value(.collapsedModules, or: PanelSettings.defaultCollapsed))
         showsHistoryChart = c.value(.showsHistoryChart, or: false)
         let sort = c.value(.processSort, or: ProcessSortKey.cpu)
@@ -675,11 +683,13 @@ public struct DesktopWidgetSettings: Sendable, Codable, Equatable {
 // MARK: - Notifications
 
 public enum ThresholdMetric: String, Sendable, Codable, CaseIterable, Equatable, Hashable {
-    case cpuUsage, memoryPressure, diskFree, batteryLow, batteryFull, cpuTemperature, thermalPressure
+    case cpuUsage, gpuUsage, memoryPressure, diskFree, batteryLow, batteryFull, batteryHealth, cpuTemperature, thermalPressure
 
     public var label: String {
         switch self {
         case .cpuUsage: return "Sustained CPU usage above"
+        case .gpuUsage: return "Sustained GPU usage above"
+        case .batteryHealth: return "Battery health at or below"
         case .memoryPressure: return "Memory pressure above"
         case .diskFree: return "Startup disk free space below"
         case .batteryLow: return "Battery drops below"
@@ -691,7 +701,7 @@ public enum ThresholdMetric: String, Sendable, Codable, CaseIterable, Equatable,
 
     public var unitSuffix: String {
         switch self {
-        case .cpuUsage, .memoryPressure, .batteryLow, .batteryFull: return "%"
+        case .cpuUsage, .gpuUsage, .memoryPressure, .batteryLow, .batteryFull, .batteryHealth: return "%"
         case .diskFree: return "GB"
         case .cpuTemperature: return "°"
         case .thermalPressure: return ""
@@ -700,8 +710,8 @@ public enum ThresholdMetric: String, Sendable, Codable, CaseIterable, Equatable,
 
     public var defaultThreshold: Double {
         switch self {
-        case .cpuUsage: return 90
-        case .memoryPressure: return 80
+        case .cpuUsage, .gpuUsage: return 90
+        case .memoryPressure, .batteryHealth: return 80
         case .diskFree: return 10
         case .batteryLow: return 20
         case .batteryFull: return 100
@@ -715,7 +725,8 @@ public enum ThresholdMetric: String, Sendable, Codable, CaseIterable, Equatable,
         case .cpuUsage: return .cpu
         case .memoryPressure: return .memory
         case .diskFree: return .disk
-        case .batteryLow, .batteryFull: return .power
+        case .gpuUsage: return .gpu
+        case .batteryLow, .batteryFull, .batteryHealth: return .power
         case .cpuTemperature, .thermalPressure: return .thermal
         }
     }

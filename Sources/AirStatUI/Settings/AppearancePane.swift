@@ -22,6 +22,8 @@ struct AppearancePane: View {
                         Text(mode.label).tag(mode)
                     }
                 }
+                .pickerStyle(.segmented)
+                .fixedSize()
 
                 // Setting nine metrics to the same colour one row at a time is nine
                 // trips through the colour wheel to express one decision — "I want
@@ -83,12 +85,20 @@ struct AppearancePane: View {
                         Text(SettingsLabels.duration(duration)).tag(duration)
                     }
                 }
-                Toggle("Show a 24-hour history in the panel",
+                Toggle("Show history charts in the panel",
                        isOn: settings.binding(\.panel.showsHistoryChart))
             } header: {
                 Text("Charts")
             }
 
+            Section("Panel") {
+                Picker("Start in", selection: settings.binding(\.panel.startsWithOverview)) {
+                    Text("Overview").tag(true)
+                    Text("Details").tag(false)
+                }
+                .pickerStyle(.segmented)
+                .fixedSize()
+            }
         }
         .settingsFormStyle()
     }

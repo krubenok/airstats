@@ -83,6 +83,12 @@ struct ThresholdEvaluator {
         if let cpu = snapshot.cpu.value {
             readings[.cpuUsage] = cpu.total.busy * 100
         }
+        if let utilization = snapshot.gpu.value?.primary?.utilization {
+            readings[.gpuUsage] = utilization * 100
+        }
+        if let power = snapshot.power.value, power.hasBattery, let health = power.healthPercent {
+            readings[.batteryHealth] = health
+        }
         if let memory = snapshot.memory.value {
             readings[.memoryPressure] = memory.pressureFraction * 100
         }
@@ -117,8 +123,8 @@ extension ThresholdMetric {
     /// are alarming as they fall, everything else as it climbs.
     var firesWhenBelow: Bool {
         switch self {
-        case .diskFree, .batteryLow: return true
-        case .cpuUsage, .memoryPressure, .batteryFull, .cpuTemperature, .thermalPressure: return false
+        case .diskFree, .batteryLow, .batteryHealth: return true
+        case .cpuUsage, .gpuUsage, .memoryPressure, .batteryFull, .cpuTemperature, .thermalPressure: return false
         }
     }
 
@@ -129,7 +135,7 @@ extension ThresholdMetric {
     /// Reaching a full charge is an event, not a condition. A Mac left on the charger
     /// sits at 100% for hours, and repeating on every cooldown would make the rule
     /// unusable, so it waits for the battery to leave the threshold first.
-    var notifiesOncePerEpisode: Bool { self == .batteryFull }
+    var notifiesOncePerEpisode: Bool { self == .batteryFull || self == .batteryHealth }
 }
 
 extension ThresholdAlert {
@@ -137,6 +143,8 @@ extension ThresholdAlert {
     var title: String {
         switch metric {
         case .cpuUsage: return "CPU usage is high"
+        case .gpuUsage: return "GPU usage is high"
+        case .batteryHealth: return "Battery health has reached your threshold"
         case .memoryPressure: return "Memory pressure is high"
         case .diskFree: return "Startup disk is running out of space"
         case .batteryLow: return "Battery is low"
@@ -148,6 +156,10 @@ extension ThresholdAlert {
 
     var body: String {
         switch metric {
+        case .gpuUsage:
+            return "GPU usage is \(percent(value)). Your threshold is \(percent(threshold))."
+        case .batteryHealth:
+            return "Maximum capacity is \(percent(value)) of design capacity."
         case .cpuUsage:
             return "CPU is at \(percent(value)), above your \(percent(threshold)) threshold."
         case .memoryPressure:

@@ -33,7 +33,6 @@ public final class SettingsWindowController: NSObject, NSWindowDelegate {
         // settings window opens behind whatever the user was doing.
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
-        window.center()
     }
 
     /// Panes of forms, chart galleries and colour wells cost 12.6 MB of dirty,
@@ -53,30 +52,13 @@ public final class SettingsWindowController: NSObject, NSWindowDelegate {
         }
         window.delegate = self
         window.title = "AirStats Settings"
-        window.styleMask = [.titled, .closable, .miniaturizable, .fullSizeContentView]
+        window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
         window.isReleasedWhenClosed = false
-
-        // The same glass the click-down panel is made of, so the two surfaces read as
-        // one app rather than as a floating panel and a stock preferences window.
-        //
-        // A translucent window has to be non-opaque with no fill of its own, or the
-        // window's own background sits in front of the material and the translucency
-        // stops at the content edge. That is also what squares the corners off: the
-        // frame view only rounds and masks the content while the window draws itself
-        // normally. So the rounding comes back here, from the backdrop's own layer —
-        // which is exactly how `PanelWindow` gets its corners.
-        window.titlebarAppearsTransparent = true
-        // The pane's name is in the source list next to it, selected. Repeating it in
-        // a titlebar the panel does not have is the one thing that would still say
-        // "settings window".
-        window.titleVisibility = .hidden
-        window.isOpaque = false
-        window.backgroundColor = .clear
-
-        window.contentView = glassWindowBackdrop(around: NSHostingView(rootView: root),
-                                                 cornerRadius: Design.Radius.panel)
-
+        window.toolbarStyle = .unified
+        window.contentViewController = NSHostingController(rootView: root)
+        window.contentMinSize = SettingsRootView.minimumSize
         window.setContentSize(SettingsRootView.windowSize)
+        window.center()
         window.setFrameAutosaveName("AirStatsSettingsWindow")
         return window
     }
@@ -104,17 +86,8 @@ struct SettingsRootView: View {
 
     @State private var tab: SettingsTab
 
-    /// Fixed rather than resizable, so the offscreen renderer measures the same
-    /// window the user gets. Each pane scrolls its own form.
-    ///
-    /// Taller than the 560 it was: the content view now runs under the titlebar, and
-    /// the strip the traffic lights sit in is height the panes used to have.
-    static let windowSize = NSSize(width: 760, height: 588)
-
-    /// Clearance for the traffic lights, which float over the content now that the
-    /// titlebar draws nothing. Content starts below it rather than scrolling under it:
-    /// a form row sliding behind three buttons is worse than a band of plain glass.
-    private static let titlebarInset: CGFloat = 28
+    static let windowSize = NSSize(width: 820, height: 630)
+    static let minimumSize = NSSize(width: 760, height: 460)
 
     init(settings: SettingsStore, engine: MetricsEngine? = nil,
          authority: NotificationAuthority? = nil,
@@ -127,132 +100,60 @@ struct SettingsRootView: View {
     }
 
     var body: some View {
-        HStack(spacing: 0) {
-            sidebar
-                .frame(width: SettingsRootView.sidebarWidth)
-            // Neither column carries a material of its own any more: the window is a
-            // single sheet of glass and two materials laid over it would be two
-            // different glasses. What separated the columns was the difference between
-            // those materials, so a rule takes over the job — the same inset hairline
-            // the panel divides its modules with.
-            Rectangle()
-                .fill(Design.Palette.separator)
-                .frame(width: Design.Space.hairline)
-                .accessibilityHidden(true)
-            VStack(spacing: 0) {
-                pane
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                paneFooter
-            }
-        }
-        .padding(.top, SettingsRootView.titlebarInset)
-        .frame(width: windowWidth, height: windowHeight)
-        .onAppear { onPaneChange?(tab) }
-        .onChange(of: tab) { _, newValue in
-            onPaneChange?(newValue)
-        }
-    }
-
-    /// Laid out by hand rather than with `NavigationSplitView`, which drew an opaque
-    /// black 0.5pt rule between the columns — measured `#000000` at the seam in both
-    /// appearances, in the real window as well as the render. The sidebar's own
-    /// material is what separates the columns on macOS; there is no rule to draw.
-    ///
-    /// Buttons rather than a `List`: every row stays keyboard-focusable, and the
-    /// source list survives offscreen rendering, which an `NSTableView` does not.
-    private var sidebar: some View {
-        ScrollView {
-            VStack(spacing: Design.Space.xxs) {
-                // The window's title bar is transparent and carries no title, so the
-                // mark is what says whose settings these are.
-                //
-                // Set as a masthead rather than as a row. At the rows' own type size,
-                // with their glyph column and their inset, it was a row — one that did
-                // nothing when clicked, sitting directly above six that do. Smaller
-                // caps, the metrics tint, and a rule under it put it in a different
-                // register: this labels the list, it is not the top of it.
-                VStack(alignment: .leading, spacing: Design.Space.s) {
-                    HStack(spacing: Design.Space.xs) {
-                        LogoMark(size: 13)
-                        Text("AIRSTATS")
-                            .font(.system(size: 10, weight: .semibold))
-                            .kerning(0.6)
-                    }
-                    .foregroundStyle(Design.Palette.tertiaryText)
-                    Rectangle()
-                        .fill(Design.Palette.separator)
-                        .frame(height: Design.Space.hairline)
+        NavigationSplitView {
+            List(selection: Binding<SettingsTab?>(
+                get: { tab }, set: { if let selected = $0 { tab = selected } }
+            )) {
+                Section {
+                    destination(.general)
+                    destination(.appearance)
                 }
-                .padding(.horizontal, Design.Space.m)
-                .padding(.bottom, Design.Space.xs)
-                .accessibilityHidden(true)
-
-                ForEach(SettingsTab.allCases) { item in
-                    if item.startsGroup {
-                        Rectangle()
-                            .fill(Design.Palette.separator)
-                            .frame(height: Design.Space.hairline)
-                            .padding(.horizontal, Design.Space.m)
-                            .padding(.vertical, Design.Space.xs)
-                            .accessibilityHidden(true)
-                    }
-                    Button {
-                        tab = item
-                    } label: {
-                        HStack(spacing: Design.Space.s) {
-                            Image(systemName: item.symbolName)
-                                // SF Symbols differ in width, and a Label leaves that
-                                // difference in the layout: the eight titles started
-                                // at x positions spanning 6pt. A fixed box centres
-                                // them, and the explicit size keeps the widest glyph
-                                // (keyboard, menubar.rectangle) from spilling out of
-                                // it and dragging its title along.
-                                .font(.system(size: 13))
-                                .frame(width: 22, alignment: .center)
-                            Text(item.label)
+                Section("Monitoring") {
+                    destination(.menuBar)
+                    destination(.desktopWidget)
+                    destination(.notifications)
+                }
+                Section {
+                    destination(.shortcuts)
+                    destination(.about)
+                }
+            }
+            .listStyle(.sidebar)
+            .accessibilityLabel("Settings sections")
+            .navigationSplitViewColumnWidth(min: 182, ideal: 200, max: 215)
+            .navigationTitle("AirStats")
+        } detail: {
+            pane
+                .id(tab)
+                .frame(minWidth: 540, maxWidth: .infinity, maxHeight: .infinity)
+                .navigationTitle(tab.label)
+                .toolbar {
+                    if !tab.sections.isEmpty {
+                        ToolbarItem(placement: .primaryAction) {
+                            RestoreDefaultsButton(settings: settings, sections: tab.sections, title: tab.label)
+                                .id(tab)
                         }
-                            // The source-list selection pair, not the accent colour:
-                            // these two track each other through graphite, increased
-                            // contrast and an inactive window, which accent plus a
-                            // hardcoded white does not.
-                            .foregroundStyle(item == tab
-                                             ? Color(nsColor: .alternateSelectedControlTextColor)
-                                             : Design.Palette.primaryText)
-                            .padding(.horizontal, Design.Space.m)
-                            .padding(.vertical, Design.Space.s)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background {
-                                RoundedRectangle(cornerRadius: Design.Radius.control, style: .continuous)
-                                    .fill(item == tab
-                                          ? Color(nsColor: .selectedContentBackgroundColor)
-                                          : Color.clear)
-                            }
-                            .contentShape(RoundedRectangle(cornerRadius: Design.Radius.control,
-                                                           style: .continuous))
                     }
-                    .buttonStyle(.plain)
-                    // A Button already publishes its label subtree as one element, so
-                    // naming it here is all it takes to announce "General, selected,
-                    // button" instead of walking into the row's decoration.
-                    //
-                    // Not `.accessibilityElement(children: .ignore)`, which reads the
-                    // same but builds a replacement element in place of the button and
-                    // so carries no press action. The rows still announced themselves
-                    // as buttons, because a trait is a description and not an action,
-                    // and nothing happened when VoiceOver activated them.
-                    .accessibilityLabel(item.label)
-                    .accessibilityAddTraits(item == tab ? [.isSelected, .isButton] : .isButton)
-                    .accessibilityHint("Show \(item.label) settings")
                 }
-            }
-            .padding(Design.Space.m)
         }
-        .accessibilityLabel("Settings sections")
+        .frame(minWidth: Self.minimumSize.width, minHeight: Self.minimumSize.height)
+        .onAppear { onPaneChange?(tab) }
+        .onChange(of: tab) { _, newValue in onPaneChange?(newValue) }
     }
 
-    private var windowWidth: CGFloat { SettingsRootView.windowSize.width }
-    private var windowHeight: CGFloat { SettingsRootView.windowSize.height }
-    private static let sidebarWidth: CGFloat = 184
+    private func destination(_ item: SettingsTab) -> some View {
+        Label {
+            Text(item.label).padding(.leading, 5)
+        } icon: {
+            Image(systemName: item.symbolName)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 20, height: 20)
+                .background(item.tint.gradient, in: RoundedRectangle(cornerRadius: 6))
+        }
+        .padding(.vertical, 3)
+        .tag(item)
+    }
 
     @ViewBuilder
     private var pane: some View {
@@ -265,33 +166,6 @@ struct SettingsRootView: View {
                                                authority: authority)
         case .shortcuts: ShortcutsPane(settings: settings)
         case .about: AboutPane(settings: settings, engine: engine)
-        }
-    }
-
-    /// One bar under every pane, carrying that pane's restore-defaults.
-    ///
-    /// It was a section at the bottom of each pane's form, which put a destructive
-    /// control in a different place on every pane — and always behind a scroll, since
-    /// it is by definition the last thing. As a bar it is in one place, reachable
-    /// without scrolling, and outside the form, which is the right register for a
-    /// control that acts on the form rather than being part of it.
-    @ViewBuilder
-    private var paneFooter: some View {
-        if !tab.sections.isEmpty {
-            VStack(spacing: 0) {
-                Rectangle()
-                    .fill(Design.Palette.separator)
-                    .frame(height: Design.Space.hairline)
-                    .accessibilityHidden(true)
-                HStack {
-                    Spacer()
-                    RestoreDefaultsButton(settings: settings,
-                                          sections: tab.sections,
-                                          title: tab.label)
-                }
-                .padding(.horizontal, Design.Space.l)
-                .padding(.vertical, Design.Space.s)
-            }
         }
     }
 }

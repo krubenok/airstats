@@ -294,6 +294,7 @@ extension PanelModuleView {
                     PanelDetailEntry("Read", formatter.diskRate(disk.readBytesPerSecond)),
                     PanelDetailEntry("Write", formatter.diskRate(disk.writeBytesPerSecond)),
                 ])
+                InspectorReadings(title: "Drive activity and capacity") { StorageReadings(disk: disk) }
                 history()
             }
         }
@@ -353,6 +354,11 @@ extension PanelModuleView {
                 }
                 if let adapter = adapterSummary(power) {
                     ReadoutRow("Adapter", adapter)
+                }
+                if power.systemWatts != nil || power.batteryWatts != nil || power.temperatureCelsius != nil
+                    || power.voltage != nil || power.amperage != nil || power.isOptimizedChargingPaused
+                    || power.designCapacitymAh != nil || power.maxCapacitymAh != nil || power.currentCapacitymAh != nil {
+                    InspectorReadings(title: "Power and capacity") { PowerReadings(power: power) }
                 }
                 let entries = powerEntries(power)
                 if !entries.isEmpty { PanelDetailGrid(entries: entries) }

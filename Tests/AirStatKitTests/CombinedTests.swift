@@ -181,3 +181,57 @@ extension CombinedTests {
         #expect(png[16..<20].reduce(0) { ($0 << 8) | Int($1) } == width)
     }
 }
+
+extension CombinedTests {
+    @Test("World clocks persist in order and reject unknown or repeated zones")
+    func worldClocks() throws {
+        let text = "[panel]" + "\nworldClocks = [\"Asia/Kolkata\", \"Europe/London\"]"
+        let settings = try SettingsTOML.decode(Data(text.utf8))
+        #expect(settings.panel.worldClocks == ["Asia/Kolkata", "Europe/London"])
+        #expect(try SettingsTOML.decode(SettingsTOML.encode(settings)) == settings)
+        for invalid in ["Asia/Kolkata", "Not/A_Zone"] {
+            let input = text.replacingOccurrences(of: "Europe/London", with: invalid)
+            #expect(throws: SettingsTOML.Invalid.self) { try SettingsTOML.decode(Data(input.utf8)) }
+        }
+    }
+}
+
+extension CombinedTests {
+    @MainActor @Test("Pane resets respect combined defaults and preserve saved cities")
+    func paneDefaults() {
+        let scratch = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        let store = SettingsStore(directory: scratch)
+        store.update {
+            $0.general.appearance = .dark
+            $0.general.updateInterval = 10
+            $0.panel.worldClocks = ["Europe/London"]
+            $0.panel.startsWithOverview = false
+            $0.panel.showsHistoryChart = false
+        }
+        store.resetSection(.general)
+        #expect(store.settings.general.appearance == .dark)
+        #expect(store.settings.general.updateInterval == Settings.combined.general.updateInterval)
+        #expect(!store.settings.general.launchAtLogin)
+        for section in SettingsTab.appearance.sections { store.resetSection(section) }
+        #expect(store.settings.panel.worldClocks == ["Europe/London"])
+        #expect(store.settings.panel.startsWithOverview)
+        #expect(store.settings.panel.showsHistoryChart)
+        #expect(store.settings.general.appearance == .system)
+        #expect(store.settings.theme == Settings.combined.theme)
+        store.resetSection(.menuBar)
+        #expect(store.settings.menuBar.items.map(\.metric) == Settings.combined.menuBar.items.map(\.metric))
+    }
+}
+
+extension CombinedTests {
+    @MainActor @Test("Duplex bars keep the latest samples and stay on their own side of zero")
+    func duplexBars() {
+        let size = CGSize(width: 80, height: 40)
+        let up = NetworkGraph.bars([100, 0, 2], count: 2, peak: 4, size: size, upload: true)
+        let down = NetworkGraph.bars([4], count: 2, peak: 4, size: size, upload: false)
+        #expect(up.boundingRect == CGRect(x: 40, y: 10, width: 39, height: 10))
+        #expect(down.boundingRect == CGRect(x: 40, y: 20, width: 39, height: 20))
+        #expect(NetworkGraph.bars([], count: 80, peak: 1, size: size, upload: true).isEmpty)
+    }
+}

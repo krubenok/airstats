@@ -133,6 +133,8 @@ struct NetworkInspector: View {
     @Environment(\.rendersOffscreen) private var preview
     @State private var tunnels: [String: Date] = [:]
     let meter: NetworkProcessMeter
+    @Environment(\.previewsExtraReadings) private var previewReadings
+    @State private var expanded = false
     @State private var unavailable = false
     @State private var flows: [NetworkExtras.Flow]?
     private var format: MetricFormatter { .init(settings: settings.settings.general) }
@@ -148,16 +150,32 @@ struct NetworkInspector: View {
         let net = engine.network.value
         let primary = net?.interfaces.first { $0.name == net?.primaryInterfaceName }
         let wifi = net?.interfaces.first { $0.type == .wifi && $0.isActive }
-        let link = wifi ?? primary
+        let link = primary ?? wifi
         let connections = preview ? ["Work VPN": Date().addingTimeInterval(-840), "Private network": Date().addingTimeInterval(-110000)] : tunnels
         let rows: [NetworkExtras.Flow]? = preview ? Self.examples : flows
         VStack(spacing: 7) {
-            CombinedOverview(engine: engine, settings: settings).networkGraph(expanded: true).insetTile()
-            HStack {
-                Label(link?.type.label ?? net?.connectionType.label ?? "Network",
-                      systemImage: wifi != nil ? "wifi" : "network")
-                Spacer()
-                if let signal = net?.wifi?.rssi { Text("\(signal) dBm").foregroundStyle(.secondary) }
+            NetworkGraph(engine: engine, expanded: true).insetTile()
+            VStack(alignment: .leading, spacing: 5) {
+                Button { expanded.toggle() } label: {
+                    HStack {
+                        Label(link?.type.label ?? net?.connectionType.label ?? "Network",
+                              systemImage: link?.type == .wifi ? "wifi" : "network")
+                        Spacer()
+                        if link?.type == .wifi, let signal = net?.wifi?.rssi {
+                            Text("\(signal) dBm").foregroundStyle(.secondary)
+                        }
+                        Image(systemName: expanded || previewReadings ? "chevron.up" : "chevron.down")
+                            .font(Design.Text.caption)
+                    }.frame(minHeight: 22).contentShape(Rectangle())
+                }
+                .disabled(net == nil)
+                .buttonStyle(.plain)
+                .help("Transfers and interfaces")
+                .accessibilityHint("Show or hide transfers and interfaces")
+                .accessibilityValue(expanded || previewReadings ? "Expanded" : "Collapsed")
+                if let net, expanded || previewReadings {
+                    NetworkReadings(network: net)
+                }
             }.insetTile()
             ForEach(connections.keys.sorted(), id: \.self) { key in
                 HStack {

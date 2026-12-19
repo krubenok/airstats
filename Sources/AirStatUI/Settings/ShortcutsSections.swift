@@ -24,6 +24,8 @@ struct ShortcutsFormSections: View {
                         ShortcutRecorderField(action: action, settings: settings)
                     }
                 }
+            } footer: {
+                SettingsFootnote("Select Record Shortcut and press a key combination. Press Escape to cancel.")
             }
 
             if !conflicts.isEmpty {

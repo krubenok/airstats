@@ -14,6 +14,7 @@ enum RenderCLI {
         var outputDirectory = URL(fileURLWithPath: "render", isDirectory: true)
         var collectedMinutes: Int?
         var withoutHistory = false
+        var expandedReadings = false
         var settings = AirStatKit.Settings.combined
 
         var index = 0
@@ -54,6 +55,8 @@ enum RenderCLI {
             // expanded) is exactly the one worth looking at.
             case "--expanded":
                 settings.desktopWidget.isCompact = false
+                expandedReadings = true
+                settings.panel.worldClocks = ["Europe/London", "Asia/Kolkata", "Asia/Tokyo"]
             // Off by default, and the day silhouette is the tallest thing a widget
             // module can grow.
             case "--history":
@@ -159,10 +162,11 @@ enum RenderCLI {
                 for scenario in scenarios {
                     for isDark in appearances {
                         for scale in scales {
-                            let request = OffscreenRenderer.Request(
+                            var request = OffscreenRenderer.Request(
                                 surface: surface, scenario: scenario,
                                 isDark: isDark, scale: scale, settings: settings,
                                 collectedMinutes: collectedMinutes, withoutHistory: withoutHistory)
+                            request.expandedReadings = expandedReadings
                             do {
                                 let url = try OffscreenRenderer.render(request, to: outputDirectory)
                                 print(url.path)

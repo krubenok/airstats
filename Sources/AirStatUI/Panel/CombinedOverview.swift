@@ -19,7 +19,7 @@ struct CombinedOverview: View {
     var body: some View {
         VStack(spacing: 7) {
             tile(.cpu) { cores }
-            tile(.network) { networkGraph(expanded: false) }
+            tile(.network) { NetworkGraph(engine: engine, expanded: false) }
             tile(.memory) {
                 HStack {
                     dial("Pressure", engine.memory.value?.pressureFraction)
@@ -93,14 +93,7 @@ struct CombinedOverview: View {
         let cpu = engine.cpu.value
         return VStack(spacing: 5) {
             if let cpu, !cpu.perCore.isEmpty {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 5), count: 8), spacing: 4) {
-                    ForEach(cpu.perCore.indices, id: \.self) { i in
-                        let efficient = cpu.coreKinds.indices.contains(i) && cpu.coreKinds[i] == .efficiency
-                        ring(cpu.perCore[i].busy, efficient ? pink : blue, width: 3)
-                            .frame(width: 27, height: 27)
-                            .help("Core \(i + 1) · \(format.percent(cpu.perCore[i].busy))")
-                    }
-                }
+                CoreRings(cpu: cpu)
                 let efficiency = cpu.efficiencyBusy
                 let performance = cpu.performanceBusy
                 if efficiency == nil && performance == nil {
@@ -124,57 +117,6 @@ struct CombinedOverview: View {
             Spacer()
             Text(fraction.map { format.percent($0) } ?? "—")
         }
-    }
-
-    func networkGraph(expanded: Bool) -> some View {
-        let n = engine.network.value
-        let count = 80
-        let up = engine.history[.networkUpload].recentValues(count)
-        let down = engine.history[.networkDownload].recentValues(count)
-        let uploadPeak = up.max() ?? 0
-        let downloadPeak = down.max() ?? 0
-        let peak = max(1, uploadPeak, downloadPeak)
-        return VStack(spacing: 6) {
-            HStack {
-                rate("Upload", n?.uploadBytesPerSecond, pink)
-                rate("Download", n?.downloadBytesPerSecond, blue)
-            }
-            Canvas { ctx, size in
-                let mid = size.height / 2
-                let slot = size.width / CGFloat(count)
-                for (series, color, sign) in [(up, pink, -1.0), (down, blue, 1.0)] {
-                    var bars = Path()
-                    for (i, sample) in series.reversed().enumerated() {
-                        guard sample > 0 else { continue }
-                        let h = mid * CGFloat(sample / peak)
-                        bars.addRect(CGRect(x: slot * CGFloat(count - 1 - i),
-                            y: sign < 0 ? mid-h : mid, width: max(0, slot - 1), height: h))
-                    }
-                    ctx.fill(bars, with: .color(color))
-                }
-            }.frame(height: expanded ? 78 : 43)
-            .overlay {
-                if up.isEmpty && down.isEmpty {
-                    Text(engine.network.failure?.message ?? "Collecting samples…")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-            }
-            if expanded && (!up.isEmpty || !down.isEmpty) {
-                HStack {
-                    Text("↑ Peak " + format.networkRate(Double(uploadPeak)))
-                    Spacer(minLength: 4)
-                    Text("↓ Peak " + format.networkRate(Double(downloadPeak)))
-                }.lineLimit(1).minimumScaleFactor(0.8).font(.caption).foregroundStyle(.secondary).help("Peak rates over the visible interval")
-            }
-        }
-    }
-
-    private func rate(_ title: String, _ value: Double?, _ color: Color) -> some View {
-        VStack(spacing: 1) {
-            Text(value.map { format.networkRate($0) } ?? "—").font(.system(size: 17, weight: .semibold))
-                .lineLimit(1).minimumScaleFactor(0.75)
-            HStack(spacing: 3) { Circle().fill(color).frame(width: 8, height: 8); Text(title).font(.caption).foregroundStyle(.secondary) }
-        }.frame(maxWidth: .infinity)
     }
 
     private func ring(_ fraction: Double, _ color: Color, width: CGFloat) -> some View {
@@ -240,5 +182,131 @@ struct CombinedOverview: View {
             dial("GPU", t?.gpuCelsius.map { $0/100 }, text: format.temperature(t?.gpuCelsius), clock: clocks.gpu)
             dial("Fans", fan, text: fan.map { format.percent($0) } ?? format.rpm(t?.fans.first?.currentRPM))
         }
+    }
+}
+
+struct NetworkGraph: View {
+    let engine: MetricsEngine
+    let expanded: Bool
+    @Environment(\.metricFormatter) private var format
+    private let pink = InstrumentInk.pink
+    private let blue = InstrumentInk.blue
+
+    var body: some View {
+        let n = engine.network.value
+        let count = 80
+        let up = engine.history[.networkUpload].recentValues(count)
+        let down = engine.history[.networkDownload].recentValues(count)
+        let uploadPeak = up.max() ?? 0
+        let downloadPeak = down.max() ?? 0
+        let peak = max(1, uploadPeak, downloadPeak)
+        return VStack(spacing: 6) {
+            HStack {
+                rate("Upload", n?.uploadBytesPerSecond, pink)
+                rate("Download", n?.downloadBytesPerSecond, blue)
+            }
+            GeometryReader { proxy in
+                ZStack {
+                    PlotShape(Self.bars(up, count: count, peak: peak, size: proxy.size, upload: true))
+                        .fill(pink)
+                    PlotShape(Self.bars(down, count: count, peak: peak, size: proxy.size, upload: false))
+                        .fill(blue)
+                }
+            }.frame(height: expanded ? 78 : 43)
+            .overlay {
+                if up.isEmpty && down.isEmpty {
+                    Text(engine.network.failure?.message ?? "Collecting samples…")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            if expanded && (!up.isEmpty || !down.isEmpty) {
+                HStack {
+                    Text("↑ Peak " + format.networkRate(Double(uploadPeak)))
+                    Spacer(minLength: 4)
+                    Text("↓ Peak " + format.networkRate(Double(downloadPeak)))
+                }.lineLimit(1).minimumScaleFactor(0.8).font(.caption).foregroundStyle(.secondary).help("Peak rates over the visible interval")
+            }
+        }
+    }
+
+    static func bars(_ samples: [Float], count: Int, peak: Float, size: CGSize, upload: Bool) -> Path {
+        var path = Path()
+        guard count > 0, peak > 0, size.width > 0, size.height > 0 else { return path }
+        let mid = size.height / 2
+        let slot = size.width / CGFloat(count)
+        let width = slot - min(1, slot * 0.3)
+        for (i, sample) in samples.suffix(count).reversed().enumerated() where sample > 0 {
+            let height = mid * CGFloat(min(1, sample / peak))
+            path.addRect(CGRect(x: slot * CGFloat(count - 1 - i), y: upload ? mid - height : mid,
+                                width: width, height: height))
+        }
+        return path
+    }
+
+    private func rate(_ title: String, _ value: Double?, _ color: Color) -> some View {
+        VStack(spacing: 1) {
+            Text(value.map { format.networkRate($0) } ?? "—").font(.system(size: 17, weight: .semibold))
+                .lineLimit(1).minimumScaleFactor(0.75)
+            HStack(spacing: 3) { Circle().fill(color).frame(width: 8, height: 8); Text(title).font(.caption).foregroundStyle(.secondary) }
+        }.frame(maxWidth: .infinity)
+    }
+}
+
+/// Three strokes per dashboard, independent of core count. The transparent hit
+/// regions retain per-core tooltips without a stack of animated shapes per core.
+private struct CoreRings: View {
+    let cpu: CPUSnapshot
+    @Environment(\.metricFormatter) private var format
+    private let columns = 8
+
+    var body: some View {
+        let rows = (cpu.perCore.count + columns - 1) / columns
+        GeometryReader { proxy in
+            let pitch = (proxy.size.width + 5) / CGFloat(columns)
+            let paths = rings(pitch: pitch)
+            ZStack(alignment: .topLeading) {
+                PlotShape(paths.track).stroke(.primary.opacity(0.13), lineWidth: 3)
+                PlotShape(paths.efficiency).stroke(InstrumentInk.pink, lineWidth: 3)
+                PlotShape(paths.performance).stroke(InstrumentInk.blue, lineWidth: 3)
+                ForEach(cpu.perCore.indices, id: \.self) { index in
+                    let point = center(index, pitch: pitch)
+                    Color.clear.frame(width: 27, height: 27)
+                        .contentShape(Circle())
+                        .help("Core \(index + 1) · \(format.percent(cpu.perCore[index].busy))")
+                        .position(point)
+                }
+            }
+        }.frame(height: CGFloat(rows * 31 - 4))
+    }
+
+    private func center(_ index: Int, pitch: CGFloat) -> CGPoint {
+        CGPoint(x: (CGFloat(index % columns) + 0.5) * pitch - 2.5,
+                y: CGFloat(index / columns) * 31 + 13.5)
+    }
+
+    private func rings(pitch: CGFloat) -> (track: Path, efficiency: Path, performance: Path) {
+        var track = Path(), efficiency = Path(), performance = Path()
+        for index in cpu.perCore.indices {
+            let point = center(index, pitch: pitch)
+            let bounds = CGRect(x: point.x - 12, y: point.y - 12, width: 24, height: 24)
+            track.addEllipse(in: bounds)
+            let load = min(1, max(0, cpu.perCore[index].busy))
+            guard load > 0 else { continue }
+            func append(to path: inout Path) {
+                if load == 1 {
+                    path.addEllipse(in: bounds)
+                } else {
+                    path.move(to: CGPoint(x: point.x, y: point.y - 12))
+                    path.addArc(center: point, radius: 12, startAngle: .degrees(-90),
+                                endAngle: .degrees(360 * load - 90), clockwise: false)
+                }
+            }
+            if cpu.coreKinds.indices.contains(index), cpu.coreKinds[index] == .efficiency {
+                append(to: &efficiency)
+            } else {
+                append(to: &performance)
+            }
+        }
+        return (track, efficiency, performance)
     }
 }

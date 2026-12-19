@@ -13,10 +13,6 @@ import AirStatKit
 /// setting a user arrives already looking for. Three rows is a thin pane, but a pane
 /// is findable and the bottom of another pane's scroll is not.
 public enum SettingsTab: String, CaseIterable, Identifiable, Sendable {
-    // Order is the source list's order, and it is grouped: what the app is, then the
-    // three things it does, then how it looks and how you reach it, then about. A flat
-    // list of six left "Appearance" sitting between "Menu Bar" and "Desktop Widget", which
-    // are the two surfaces it applies to.
     case general
     case menuBar, desktopWidget, notifications
     case appearance, shortcuts
@@ -36,14 +32,15 @@ public enum SettingsTab: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// Whether a rule is drawn above this row in the source list. The groups are the
-    /// hierarchy: without them the panes read as one undifferentiated list, and
-    /// nothing says that Menu Bar, Desktop Widget and Notifications are the same kind of
-    /// thing while General and About are not.
-    var startsGroup: Bool {
+    var tint: Color {
         switch self {
-        case .menuBar, .appearance, .about: return true
-        default: return false
+        case .general: .gray
+        case .appearance: .purple
+        case .menuBar: .blue
+        case .desktopWidget: .teal
+        case .notifications: .red
+        case .shortcuts: .indigo
+        case .about: .blue
         }
     }
 
@@ -124,16 +121,9 @@ extension SettingsStore {
 
 // MARK: - Materials
 
-/// Applies the grouped-form look this window uses: the window's own fill behind the
-/// scroll view, so SwiftUI's section boxes read as raised against it.
-///
-/// Without this the section fill lands within two levels of the background —
-/// measured `#F5F5F5` boxes on an `#F7F7F7` window, a contrast ratio of about
-/// 1.03:1 — and the grouping exists only as a hairline border.
 extension View {
     func settingsFormStyle() -> some View {
         formStyle(.grouped)
-            .scrollContentBackground(.hidden)
     }
 }
 
@@ -191,7 +181,16 @@ struct MetricAvailability {
 
     func note(for module: PanelModule) -> String? { note(for: module.requiredSource) }
 
-    func note(for metric: ThresholdMetric) -> String? { note(for: metric.requiredSource) }
+    func note(for metric: ThresholdMetric) -> String? {
+        if let reason = note(for: metric.requiredSource) { return reason }
+        switch metric {
+        case .batteryHealth, .batteryLow, .batteryFull:
+            if let power = snapshot.power.value, !power.hasBattery { return "This Mac has no battery." }
+        case .gpuUsage: return note(for: MenuBarMetric.gpuUsage)
+        default: break
+        }
+        return nil
+    }
 
     /// Only `.unsupported` counts. A sample that failed this cycle or a permission
     /// the user can still grant are both recoverable, and greying a control the
@@ -316,11 +315,21 @@ struct RestoreDefaultsButton: View {
     @State private var isConfirming = false
 
     var body: some View {
-        Button("Restore Defaults") { isConfirming = true }
+        Button { isConfirming = true } label: {
+            Label("Restore Defaults", systemImage: "arrow.counterclockwise")
+        }
+            .help("Restore " + title + " defaults…")
             .confirmationDialog("Restore \(title) settings to their defaults?",
                                 isPresented: $isConfirming) {
                 Button("Restore Defaults", role: .destructive) {
                     for section in sections { settings.resetSection(section) }
+                    if sections.contains(.general) || sections.contains(.theme) {
+                        SettingsWindowController.applyProcessPreferences(settings.settings)
+                    }
+                    if sections.contains(.general),
+                       LoginItem.synchronize(enabled: settings.settings.general.launchAtLogin) != nil {
+                        settings.update { $0.general.launchAtLogin = LoginItem.isEnabled }
+                    }
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
@@ -707,17 +716,17 @@ struct MenuBarPreviewStrip: View {
                 readouts
                 if isTruncated {
                     Image(systemName: "ellipsis")
-                        .foregroundStyle(Design.Palette.tertiaryText)
+                        .foregroundStyle(Design.Palette.secondaryText)
                         .padding(.leading, Design.Space.s)
                         .accessibilityHidden(true)
                 }
             }
-            Image(systemName: "wifi").foregroundStyle(Design.Palette.tertiaryText)
+            Image(systemName: "wifi").foregroundStyle(Design.Palette.secondaryText)
                 .padding(.leading, Design.Space.l)
-            Image(systemName: "battery.75").foregroundStyle(Design.Palette.tertiaryText)
+            Image(systemName: "battery.75").foregroundStyle(Design.Palette.secondaryText)
                 .padding(.leading, Design.Space.m)
             Text(Date(), format: .dateTime.weekday(.abbreviated).hour().minute())
-                .foregroundStyle(Design.Palette.tertiaryText)
+                .foregroundStyle(Design.Palette.secondaryText)
                 .lineLimit(1)
                 .fixedSize()
                 .padding(.leading, Design.Space.l)

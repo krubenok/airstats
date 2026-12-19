@@ -21,11 +21,10 @@ struct MenuBarPane: View {
                 Toggle("Show in the menu bar", isOn: settings.binding(\.menuBar.isVisible))
             }
 
-            Section {
-                MenuBarPreviewStrip(model: previewModel, isEmpty: previewModel.items.isEmpty)
+            Section("Preview") {
+                let model = previewModel
+                MenuBarPreviewStrip(model: model, isEmpty: model.items.isEmpty)
                     .listRowInsets(EdgeInsets())
-            } header: {
-                Text("Preview")
             }
 
             Section {
@@ -33,23 +32,18 @@ struct MenuBarPane: View {
                 readoutListControls
             } header: {
                 Text("Readouts")
+            } footer: {
+                SettingsFootnote("Drag to reorder. Choose a readout or its style to change it.")
             }
             .disabled(!isVisible)
 
             Section {
                 Toggle("Combine into one menu bar item",
                        isOn: settings.binding(\.menuBar.usesCombinedItem))
-            } header: {
-                Text("Layout")
             } footer: {
-                Text("One item keeps the readouts together and in order. Separate items "
-                     + "can be rearranged among your other menu bar icons, and macOS "
-                     + "hides them one at a time when the bar runs out of room.")
-                .font(.callout)
-                .foregroundStyle(Design.Palette.secondaryText)
+                SettingsFootnote("Separate items can be moved independently and hidden individually when space is limited.")
             }
             .disabled(!isVisible)
-
         }
         .settingsFormStyle()
     }
@@ -57,7 +51,7 @@ struct MenuBarPane: View {
     // MARK: Readout list
 
     private var readoutList: some View {
-        SettingsListBox {
+        VStack(spacing: 0) {
             ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                 SettingsListRow(isFirst: index == 0,
                                 isDropTarget: item.id == dropTarget) {
