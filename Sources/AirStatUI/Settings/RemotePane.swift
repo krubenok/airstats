@@ -118,16 +118,23 @@ struct RemotePane: View {
     @Binding var input: String
     private let sharing = RemoteSharing.shared
     private var hosts: [String] { settings.settings.remoteHosts }
-    private var name: String? { RemoteHost.fromAddress(input) }
+    @State private var addressError: String?
+    @FocusState private var editingAddress: Bool
+    private var hasAddress: Bool { !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     var body: some View {
         Form {
             Section {
                 ForEach(hosts, id: \.self) { host in
                     HStack {
-                        Label(host, systemImage: "desktopcomputer").lineLimit(1).truncationMode(.middle).help(host)
-                        Spacer()
-                        copyButton(host, label: "Copy " + host)
+                        Label(host, systemImage: "desktopcomputer")
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .help(host)
+                            .contextMenu {
+                                Button("Copy Machine Name") { copy(host) }
+                            }
+                        Spacer(minLength: 8)
                         ConnectionTest(host: host)
                         Button {
                             settings.update { $0.remoteHosts.removeAll { $0 == host } }
@@ -137,25 +144,25 @@ struct RemotePane: View {
                 }
                 if hosts.count < RemoteHost.limit {
                     HStack {
-                        TextField("Machine", text: $input, prompt: Text("studio.example.ts.net"))
-                            .labelsHidden().textFieldStyle(.roundedBorder)
-                            .accessibilityLabel("Remote machine address").onSubmit(add)
-                        PasteButton(payloadType: String.self) { values in
-                            if let value = values.first { input = value.trimmingCharacters(in: .whitespacesAndNewlines) }
-                        }
-                        .labelStyle(.titleAndIcon)
-                        .help("Paste machine address")
-                        Button("Add", action: add).disabled(name == nil || hosts.contains(name ?? ""))
+                        TextField("Machine address", text: $input, prompt: Text("studio.example.ts.net"))
+                            .labelsHidden()
+                            .textFieldStyle(.roundedBorder)
+                            .autocorrectionDisabled()
+                            .focused($editingAddress)
+                            .onSubmit(add)
+                            .onChange(of: input) { _, _ in addressError = nil }
+                            .accessibilityLabel("Remote machine address")
+                        Button("Add", action: add)
+                            .disabled(!hasAddress)
                     }
-                    if !input.isEmpty && name == nil {
-                        Text("Enter a .ts.net machine name or its Tailscale Serve HTTPS address on port 9474.")
-                            .foregroundStyle(.secondary)
-                    } else if let name, hosts.contains(name) {
-                        Text("This machine is already in the panel.").foregroundStyle(.secondary)
+                    if let addressError {
+                        SettingsCaution(addressError)
                     }
+                } else {
+                    Text("Remove a machine to add another.").foregroundStyle(.secondary)
                 }
             } header: { Text("Remote machines") } footer: {
-                Text("AirStats checks these machines every 10 seconds while the menu panel is open. Each machine needs the agent and Tailscale Serve.")
+                Text("Enter a Tailscale machine name or Serve URL. AirStats checks these machines every 10 seconds while the menu panel is open.")
             }
             Section {
                 Toggle("Share locally on this Mac", isOn: Binding(get: { sharing.enabled }, set: sharing.setEnabled))
@@ -189,36 +196,48 @@ struct RemotePane: View {
                 if let error = sharing.routeError { SettingsCaution(error) }
                 if let url = sharing.approval { Link("Approve in Tailscale", destination: url) }
                 DisclosureGroup("Manual setup") {
-                    Text("Turn on local sharing, then run this command in Terminal.")
+                    Text("Turn on local sharing, then run this command in Terminal to forward HTTPS requests to 127.0.0.1:9473.")
                     HStack {
                         Text(RemoteHost.serveCommand).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
                         Spacer()
                         copyButton(RemoteHost.serveCommand, label: "Copy command")
                     }
+                    Link("Tailscale Serve setup", destination: URL(string: "https://tailscale.com/docs/features/tailscale-serve")!)
                     if sharing.enabled {
                         Button("Check Serve Status") { sharing.configure(.inspect) }.disabled(sharing.busy)
                     }
                 }
             } header: { Text("This Mac") } footer: {
-                Text("Share via Tailscale starts local sharing on 127.0.0.1:9473 and configures HTTPS on port 9474. Anyone your tailnet allows on that port can read CPU, memory, disk usage and uptime. Serve persists when AirStats quits. Turn off sharing to remove a route AirStats created.")
+                Text("Devices allowed by your tailnet on port 9474 can read CPU, memory, disk usage and uptime. Quitting AirStats leaves the Serve route in place. Turn off sharing to remove a route created by AirStats.")
             }
             .onAppear {
                 if sharing.enabled || sharing.owner != nil { sharing.configure(.inspect) }
             }
-            Link("Tailscale Serve setup", destination: URL(string: "https://tailscale.com/docs/features/tailscale-serve")!)
         }.settingsFormStyle()
     }
 
+    private func copy(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+    }
+
     private func copyButton(_ text: String, label: String) -> some View {
-        Button {
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(text, forType: .string)
-        } label: { Image(systemName: "doc.on.doc") }
+        Button { copy(text) } label: { Image(systemName: "doc.on.doc") }
         .help(label).accessibilityLabel(label)
     }
 
     private func add() {
-        guard let name, !hosts.contains(name), hosts.count < RemoteHost.limit else { return }
+        guard hasAddress, hosts.count < RemoteHost.limit else { return }
+        guard let name = RemoteHost.fromAddress(input) else {
+            addressError = "Use a full .ts.net name or an HTTPS Serve URL on port 9474."
+            editingAddress = true
+            return
+        }
+        guard !hosts.contains(name) else {
+            addressError = "This machine is already in the list."
+            editingAddress = true
+            return
+        }
         settings.update { $0.remoteHosts.append(name) }
         input = ""
     }

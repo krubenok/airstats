@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import Testing
 import AirStatKit
 @testable import AirStatUI
@@ -30,6 +31,40 @@ struct SettingsEditingTests {
         #expect(try press("a", 0))
         #expect(try press("v", 9))
         #expect(editor.string == "mac.example.ts.net")
+    }
+
+    @Test func remoteAddressSubmission() throws {
+        _ = NSApplication.shared
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let store = SettingsStore(directory: directory)
+        let window = SettingsWindow()
+        window.isReleasedWhenClosed = false
+        defer {
+            window.close()
+            store.flush()
+            try? FileManager.default.removeItem(at: directory)
+        }
+        var draft = ""
+        let view = NSHostingView(rootView: RemotePane(settings: store, input: Binding(
+            get: { draft }, set: { draft = $0 }
+        )))
+        window.contentView = view
+        window.setContentSize(NSSize(width: 580, height: 630))
+        view.layoutSubtreeIfNeeded()
+        func addressField(_ view: NSView) -> NSTextField? {
+            if let field = view as? NSTextField, field.isEditable { return field }
+            return view.subviews.lazy.compactMap(addressField).first
+        }
+        let field = try #require(addressField(view))
+        try #require(window.makeFirstResponder(field))
+        field.selectText(nil)
+        let editor = try #require(field.currentEditor() as? NSTextView)
+        // Use the actual SwiftUI field editor without touching the general pasteboard.
+        editor.insertText("https://mac.example.ts.net:9474/", replacementRange: editor.selectedRange())
+        #expect(draft == "https://mac.example.ts.net:9474/")
+        editor.insertNewline(nil)
+        #expect(store.settings.remoteHosts == ["mac.example.ts.net"])
+        #expect(draft.isEmpty)
     }
 
     @Test func addresses() {
