@@ -276,11 +276,15 @@ public struct MenuBarRenderModel: Equatable, Sendable {
             // uses, and a direction is lit while it is moving or was within the hold.
             var networkStatus: MenuBarItemRender.NetworkStatus?
             if let net = snapshot.network.value {
-                valueText = formatter.networkRate(net.downloadBytesPerSecond, compact: compact)
-                uploadText = formatter.networkRate(net.uploadBytesPerSecond, compact: compact)
+                valueText = formatter.menuBarNetworkRate(net.downloadBytesPerSecond, compact: compact)
+                uploadText = formatter.menuBarNetworkRate(net.uploadBytesPerSecond, compact: compact)
                 unavailable = false
-                accessibilityValue = "Network down \(formatter.networkRate(net.downloadBytesPerSecond)), "
-                    + "up \(formatter.networkRate(net.uploadBytesPerSecond))"
+                // The combined dashboard already displays full units by default.
+                // Reuse both strings for VoiceOver on this per-sample path.
+                let abbreviated = compact || formatter.shortensNetworkRates
+                let down = abbreviated ? formatter.networkRate(net.downloadBytesPerSecond) : valueText
+                let up = abbreviated ? formatter.networkRate(net.uploadBytesPerSecond) : uploadText
+                accessibilityValue = "Network down \(down), up \(up)"
                 let online = net.connectionType != .none
                 networkStatus = .init(
                     isOnline: online,
@@ -309,17 +313,19 @@ public struct MenuBarRenderModel: Equatable, Sendable {
 
         case .networkUpload:
             if let net = snapshot.network.value {
-                valueText = formatter.networkRate(net.uploadBytesPerSecond)
+                valueText = formatter.menuBarNetworkRate(net.uploadBytesPerSecond)
                 unavailable = false
-                accessibilityValue = "Network upload \(valueText)"
+                let full = formatter.shortensNetworkRates ? formatter.networkRate(net.uploadBytesPerSecond) : valueText
+                accessibilityValue = "Network upload \(full)"
             }
             seriesKey = .networkUpload
 
         case .networkDownload:
             if let net = snapshot.network.value {
-                valueText = formatter.networkRate(net.downloadBytesPerSecond)
+                valueText = formatter.menuBarNetworkRate(net.downloadBytesPerSecond)
                 unavailable = false
-                accessibilityValue = "Network download \(valueText)"
+                let full = formatter.shortensNetworkRates ? formatter.networkRate(net.downloadBytesPerSecond) : valueText
+                accessibilityValue = "Network download \(full)"
             }
             seriesKey = .networkDownload
 
@@ -345,7 +351,7 @@ public struct MenuBarRenderModel: Equatable, Sendable {
 
         case .diskFree:
             if let root = snapshot.disk.value?.rootVolume {
-                valueText = formatter.storage(root.availableBytes)
+                valueText = formatter.storage(root.freeBytes)
                 unavailable = false
                 accessibilityValue = "Disk free \(valueText)"
             }
@@ -602,7 +608,7 @@ public struct MenuBarRenderModel: Equatable, Sendable {
         let probe = formatter.networkUnit == .bits
             ? 999 * 1_000_000 / 8.0
             : 999 * pow(formatter.byteStyle.base, 2)
-        return formatter.networkRate(probe, compact: compact)
+        return formatter.menuBarNetworkRate(probe, compact: compact)
     }
 
     private static func widestCompactDiskRate(_ formatter: MetricFormatter) -> String {

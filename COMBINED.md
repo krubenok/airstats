@@ -242,7 +242,7 @@ Click an Overview tile to pin its inspector. Click the tile again to close it.
 
 - **Clock** — Use the plus button to search cities or time zone regions. Save up to eight clocks. Moving the selected hour updates every city for that instant, including daylight saving changes. Choose **Now** to return.
 - **Network** — Expand the connection row for session totals, interface counters, Wi-Fi channel and link speed, and active interface addresses and rates. Session totals cover sampled traffic. Interfaces can reset, and VPN traffic may also cross a physical link, so adding all interface rates can double count traffic.
-- **Storage** — Expand **Drive activity and capacity** for read and write operations per second, cumulative device counters, filesystem names, available capacity and purgeable space. Click a volume to open it in Finder.
+- **Storage** — Expand [**Drive activity and capacity**](docs/storage-detail.png) for read and write operations per second, cumulative device counters, filesystem names, available capacity and purgeable space. The menu bar, overview and low-space alerts use immediately free space. Only expanding this section asks macOS how much additional space it can reclaim. Click a volume to open it in Finder.
 - **Battery** — Expand **Power and capacity** for the electrical, temperature and capacity readings your hardware supplies.
 - **Notifications** — GPU usage and battery health rules are off by default. Enabling a rule keeps its collector active while the menu is closed. Battery health measures maximum capacity relative to design capacity, independently of the current charge.
 

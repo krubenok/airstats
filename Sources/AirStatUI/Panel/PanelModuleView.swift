@@ -238,7 +238,7 @@ extension PanelSummary {
                                 symbol: "arrow.down")
         case .disk:
             guard let disk = engine.disk.value, let root = disk.rootVolume else { return PanelSummary() }
-            return PanelSummary(value: formatter.storage(root.availableBytes),
+            return PanelSummary(value: formatter.storage(root.freeBytes),
                                 caption: "free")
         case .battery:
             guard let power = engine.power.value else { return PanelSummary() }

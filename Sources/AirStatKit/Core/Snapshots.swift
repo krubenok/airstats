@@ -327,7 +327,7 @@ public struct VolumeInfo: Sendable, Equatable, Hashable, Identifiable {
     public var path: String
     public var totalBytes: UInt64
     public var freeBytes: UInt64
-    /// Free space the OS will hand out without purging purgeable caches.
+    /// Immediately free bytes plus any measured purgeable space.
     public var availableBytes: UInt64
     public var purgeableBytes: UInt64
     public var isInternal: Bool

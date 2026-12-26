@@ -24,6 +24,22 @@ struct CombinedTests {
         }
     }
 
+    @Test func shortenedCombinedRatesKeepFullAccessibilityLabels() {
+        var settings = Settings.combined
+        func rate() -> MenuBarItemRender {
+            MenuBarRenderModel(snapshot: SnapshotFixtures.nominal, history: MetricHistory(),
+                               settings: settings, isStale: false).items[2]
+        }
+        let original = rate()
+        settings.general.shortensNetworkRates = true
+        let short = rate()
+        #expect(short.primary.widestText == "999M")
+        #expect(short.secondary?.widestText == "999M")
+        #expect(short.primary.valueText != original.primary.valueText)
+        #expect(short.secondary?.valueText != original.secondary?.valueText)
+        #expect(short.accessibilityLabel == original.accessibilityLabel)
+    }
+
     @Test func compactStack() {
         let model = MenuBarRenderModel(snapshot: SnapshotFixtures.nominal,
                                        history: MetricHistory(), settings: .combined, isStale: false)

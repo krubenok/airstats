@@ -73,9 +73,9 @@ public struct PanelInsight: Sendable, Equatable {
         }
 
         if let root = snapshot.disk.value?.rootVolume, root.totalBytes > 0,
-           Double(root.availableBytes) / Double(root.totalBytes) < diskFreeThreshold {
+           Double(root.freeBytes) / Double(root.totalBytes) < diskFreeThreshold {
             return PanelInsight(kind: .disk,
-                                text: "Disk almost full, \(formatter.storage(root.availableBytes)) free")
+                                text: "Disk almost full, \(formatter.storage(root.freeBytes)) free")
         }
 
         return nil

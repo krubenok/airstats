@@ -111,10 +111,33 @@ struct StorageReadings: View {
         ForEach(disk.volumes) { volume in
             Divider()
             ReadoutRow(volume.name, volume.fileSystem ?? volume.path).help(volume.path)
-            ReadoutRow("Available", format.storage(volume.availableBytes))
-            if volume.purgeableBytes > 0 {
-                ReadoutRow("Including purgeable", format.storage(volume.purgeableBytes))
+            VolumeCapacity(volume: volume)
+        }
+    }
+}
+
+private struct VolumeCapacity: View {
+    let volume: VolumeInfo
+    @Environment(\.metricFormatter) private var format
+    @Environment(\.previewsExtraReadings) private var preview
+    @State private var estimate: UInt64?
+
+    var body: some View {
+        let bytes = preview ? volume.purgeableBytes : estimate
+        VStack(alignment: .leading, spacing: 5) {
+            ReadoutRow("Free", format.storage(volume.freeBytes))
+            if let bytes, bytes > 0 {
+                let extra = min(bytes, volume.usedBytes)
+                ReadoutRow("Purgeable", format.storage(extra))
+                ReadoutRow("Available including purgeable", format.storage(volume.freeBytes + extra))
             }
+        }
+        .task(id: volume.path) {
+            guard !preview else { return }
+            estimate = nil
+            let result = await PurgeableSpace.shared.bytes(for: volume)
+            guard !Task.isCancelled else { return }
+            estimate = result
         }
     }
 }

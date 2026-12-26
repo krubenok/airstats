@@ -300,20 +300,9 @@ extension PanelModuleView {
         }
     }
 
-    /// Every figure in this module is derived from `availableBytes`, including the
-    /// headline.
-    ///
-    /// Mixing bases is what made the old row unreconcilable: the headline said
-    /// "185 GB free" from `availableBytes` while the row said "71% of 494 GB" from
-    /// `freeBytes`, and 29% of 494 is 143, not 185. The two differ by purgeable space,
-    /// which macOS counts as available and the filesystem counts as used. Following
-    /// Finder and reporting one of them everywhere means free + used = total, on screen,
-    /// with no footnote.
+    /// Keep the bars and headline on the same basis even when the inspector
+    /// displays a separate estimate of reclaimable space.
     private func volumeRow(_ volume: VolumeInfo) -> some View {
-        let total = Double(volume.totalBytes)
-        let remaining = total > 0 ? Double(volume.availableBytes) / total : 0
-        let occupied = volume.totalBytes > volume.availableBytes
-            ? volume.totalBytes - volume.availableBytes : 0
         return Button {
             NSWorkspace.shared.open(URL(fileURLWithPath: volume.path, isDirectory: true))
         } label: {
@@ -330,12 +319,12 @@ extension PanelModuleView {
                             .foregroundStyle(Design.Palette.tertiaryText)
                     }
                     Spacer(minLength: Design.Space.m)
-                    Text("\(formatter.storage(occupied)) of \(formatter.storage(volume.totalBytes))")
+                    Text("\(formatter.storage(volume.usedBytes)) of \(formatter.storage(volume.totalBytes))")
                         .font(Design.Text.caption.monospacedDigit())
                         .foregroundStyle(Design.Palette.secondaryText)
                         .lineLimit(1)
                 }
-                CapacityBar(fraction: total > 0 ? 1 - remaining : 0, tint: PanelModuleView.barTint)
+                CapacityBar(fraction: volume.usedFraction, tint: PanelModuleView.barTint)
             }
             .contentShape(Rectangle())
         }
@@ -603,11 +592,11 @@ extension PanelModuleView {
     private var systemDetail: some View {
         section(engine.system) { system in
             VStack(alignment: .leading, spacing: Design.Space.xxs) {
-                ReadoutRow("Model", system.modelName)
-                PanelDetailGrid(entries: [
-                    PanelDetailEntry("Chip", system.chipName),
-                    PanelDetailEntry(system.osName, system.osVersion),
-                ])
+                PanelCopyRow("Model", system.modelName)
+                HStack(spacing: Design.Space.xl) {
+                    PanelCopyRow("Chip", system.chipName)
+                    PanelCopyRow(system.osName, system.osVersion)
+                }
             }
         }
     }

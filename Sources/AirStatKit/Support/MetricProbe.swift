@@ -226,7 +226,7 @@ public enum MetricProbe {
         for volume in s.volumes {
             lines.append("  \(volume.name.padding(toLength: 18, withPad: " ", startingAt: 0)) "
                          + "\(fmt.storage(volume.usedBytes)) / \(fmt.storage(volume.totalBytes)) "
-                         + "(\(pct(volume.usedFraction)))  free \(fmt.storage(volume.availableBytes))"
+                         + "(\(pct(volume.usedFraction)))  free \(fmt.storage(volume.freeBytes))"
                          + (volume.isRoot ? "  [root]" : "")
                          + (volume.isRemovable ? "  [removable]" : ""))
         }
