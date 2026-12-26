@@ -1,6 +1,6 @@
 # AirStats Combined
 
-The `combined` branch is a local-first Apple Silicon configuration of AirStats.
+The `main` branch of `krubenok/airstats` is a local-first Apple Silicon configuration of AirStats.
 The status item shows stacked efficiency and performance CPU history, GPU
 history, then upload above download. Open the item for core rings, duplex
 traffic, memory pressure and composition, startup disk, temperatures, fans,

@@ -1,16 +1,16 @@
 # Combined edition releases
 
-Push to `combined` to ship. Open pull requests against `main` or `combined`
-for CI without publishing. Fast-forward `combined` to a reviewed merge on
-`main` to ship that commit. Only merge trusted changes to that
-branch, including changes to workflows, scripts and package dependencies.
+Pushes to `main` in `krubenok/airstats` run CI and publish a signed release
+when all checks pass. Pull requests targeting `main` run the checks without
+signing or publishing. Review workflow, script and dependency changes before
+merging them into `main`.
 [Actions](https://github.com/krubenok/airstats/actions) shows each stage.
 
 1. Linux checks ShellCheck, actionlint and zizmor. macOS runs Swift and Python
    tests, builds with the SwiftPM lockfile, verifies both architectures and the
    bundle signature, and renders ten fixture images. CI saves screenshots and
    debug symbols for 30 days. The intermediate app archive expires in seven days.
-2. After both checks pass, a push to the current tip of `combined` in
+2. After all checks pass, a push to the current tip of `main` in
    `krubenok/airstats` unlocks a separate macOS job in the `release` environment.
    It downloads the tested app, stamps the version, signs nested Sparkle code and
    the app with Developer ID, then notarizes and staples the app. It repeats
@@ -26,11 +26,11 @@ bundle uses `YYYY.MMDD.N` for display and `YYYYMMDD.N` as the build number.
 Release runs are serialized. Superseded commits and previously tagged commits
 are skipped. For transient failures, rerun failed jobs on the latest push.
 Check for a partial draft before retrying a failed upload. To roll back, revert
-the offending change on `combined` and let CI cut a fresh version.
+the offending change on `main` and let CI cut a fresh version.
 
 ## Credentials
 
-The `release` environment must allow only the branch `combined`. Its single
+The `release` environment must allow only the branch `main`. Its single
 Actions secret, `OP_SERVICE_ACCOUNT_TOKEN`, is a 1Password service account with
 `read_items` on the dedicated `AirStats Releases` vault. Keep it scoped to that
 environment. The vault contains two items with concealed fields.
