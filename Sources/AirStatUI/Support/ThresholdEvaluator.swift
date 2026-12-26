@@ -93,10 +93,10 @@ struct ThresholdEvaluator {
             readings[.memoryPressure] = memory.pressureFraction * 100
         }
         if let root = snapshot.disk.value?.rootVolume {
-            // `availableBytes` is what the disk module calls free, and decimal GB is
+            // `freeBytes` is what the disk module calls free, and decimal GB is
             // the unit macOS states disk capacity in, which is what the rule's "GB"
             // suffix will mean to whoever typed the number.
-            readings[.diskFree] = Double(root.availableBytes) / 1_000_000_000
+            readings[.diskFree] = Double(root.freeBytes) / 1_000_000_000
         }
         if let power = snapshot.power.value, let percentage = power.percentage {
             // Split by charge state: a low-battery warning is noise once the machine

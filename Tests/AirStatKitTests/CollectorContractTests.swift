@@ -152,19 +152,32 @@ struct CollectorContractTests {
         }
     }
 
-    @Test("the startup disk's purgeable figure does not vanish across restarts")
-    func rootPurgeableSurvivesRestart() {
+    @Test("sampling uses immediately free space even after restarting")
+    func diskSamplingSkipsPurgeable() throws {
         let collector = DiskCollector()
-        var figures: [UInt64] = []
-        for _ in 0..<4 {
-            guard let root = sample(collector, times: 2).last?.value?.rootVolume else { return }
-            figures.append(root.purgeableBytes)
+        for _ in 0..<2 {
+            let root = try #require(sample(collector, times: 2).last?.value?.rootVolume)
+            #expect(root.purgeableBytes == 0)
+            #expect(root.availableBytes == root.freeBytes)
         }
-        guard let first = figures.first else { return }
-        for figure in figures.dropFirst() {
-            #expect(abs(Int64(figure) - Int64(first)) < 1_000_000_000,
-                    "purgeable figure drifted across restarts: \(figures)")
+    }
+
+    @Test("storage details reuse an estimate only for the same mounted volume")
+    func purgeableCache() async {
+        var reads: UInt64 = 0
+        let space = PurgeableSpace { _ in
+            reads += 1
+            return reads
         }
+        var volume = VolumeInfo(id: "a", name: "Test", path: "/", totalBytes: 100,
+                                freeBytes: 10, availableBytes: 10)
+        #expect(await space.bytes(for: volume) == 1)
+        volume.freeBytes = 20
+        #expect(await space.bytes(for: volume) == 1)
+        volume.id = "b"
+        #expect(await space.bytes(for: volume) == 2)
+        volume.path = "/Volumes/Test"
+        #expect(await space.bytes(for: volume) == 3)
     }
 
     @Test("battery health agrees with the capacities reported beside it")

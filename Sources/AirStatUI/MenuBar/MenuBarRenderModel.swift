@@ -345,7 +345,7 @@ public struct MenuBarRenderModel: Equatable, Sendable {
 
         case .diskFree:
             if let root = snapshot.disk.value?.rootVolume {
-                valueText = formatter.storage(root.availableBytes)
+                valueText = formatter.storage(root.freeBytes)
                 unavailable = false
                 accessibilityValue = "Disk free \(valueText)"
             }

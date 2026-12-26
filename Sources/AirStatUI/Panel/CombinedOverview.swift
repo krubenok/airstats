@@ -153,7 +153,7 @@ struct CombinedOverview: View {
         let v = engine.disk.value?.rootVolume
         let occupied = v.flatMap { volume -> Double? in
             guard volume.totalBytes > 0 else { return nil }
-            return max(0, 1 - Double(volume.availableBytes) / Double(volume.totalBytes))
+            return volume.usedFraction
         }
         return HStack {
             ring(occupied ?? 0, blue, width: 2).frame(width: 36, height: 36)
@@ -162,7 +162,7 @@ struct CombinedOverview: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(v?.name ?? "Startup disk").foregroundStyle(.secondary)
                     .lineLimit(1).truncationMode(.middle).help(v?.name ?? "Startup disk")
-                Text(v.map { format.storage($0.availableBytes) + " available" } ?? "—")
+                Text(v.map { format.storage($0.freeBytes) + " free" } ?? "—")
             }
             Spacer()
             if let d = engine.disk.value {

@@ -42,11 +42,6 @@ public final class DiskCollector: MetricSource {
     private var volumes: [VolumeInfo] = []
     private var lastVolumeScan: ContinuousClock.Instant?
 
-    /// Purgeable bytes per volume path. Kept separately from `volumes` because it is
-    /// refreshed on a much slower cadence and outlives `stop()` — see `refreshPurgeable`.
-    private var purgeable: [String: UInt64] = [:]
-    private var lastPurgeableScan: ContinuousClock.Instant?
-    private var purgeableCursor = 0
     private lazy var arbitration = DASessionCreate(kCFAllocatorDefault)
 
     /// Capacity moves slowly and enumerating volumes is not free (a resource-value
@@ -54,7 +49,6 @@ public final class DiskCollector: MetricSource {
     /// longer), so it runs on its own cadence while the I/O counters below are read
     /// on every sample.
     private let volumeScanInterval: TimeInterval = 15
-    private let purgeableScanInterval: TimeInterval = 60
 
     private static let volumeKeys: [URLResourceKey] = [
         .volumeNameKey, .volumeTotalCapacityKey, .volumeAvailableCapacityKey,
@@ -79,7 +73,6 @@ public final class DiskCollector: MetricSource {
         refreshDrives()
     }
 
-    /// `purgeable` survives so a resume does not start from plain free space.
     public func stop() {
         releaseDrives()
         volumes = []
@@ -168,16 +161,12 @@ extension DiskCollector {
         }
 
         // Mounted disk images are installers and app payloads, not storage.
-        let mounts = urls.compactMap { url -> (url: URL, device: (bsdName: String?, fileSystem: String?))? in
-            let device = deviceInfo(for: url.path)
-            if let bsdName = device.bsdName, isDiskImage(bsdName) { return nil }
-            return (url, device)
-        }
-        refreshPurgeable(mounts.map(\.url))
-
         var found: [VolumeInfo] = []
-        found.reserveCapacity(mounts.count)
-        for (url, device) in mounts {
+        found.reserveCapacity(urls.count)
+        for url in urls {
+            let device = deviceInfo(for: url.path)
+            if let bsdName = device.bsdName, isDiskImage(bsdName) { continue }
+
             // Throws for volumes that vanished between enumeration and this call, and
             // for network mounts the user cannot stat. Both mean "not a volume we can
             // report", never "report zeroes".
@@ -185,30 +174,9 @@ extension DiskCollector {
                   let total = values.volumeTotalCapacity, total > 0,
                   let available = values.volumeAvailableCapacity else { continue }
 
-            // These four fields always satisfy
-            //     freeBytes <= availableBytes <= totalBytes
-            //     availableBytes - freeBytes == purgeableBytes
-            // because APFS gives two different honest answers for "free" and the pair
-            // only makes sense together. `volumeAvailableCapacity` is byte-identical to
-            // statfs `f_bavail` (the number `df` prints) and excludes purgeable caches;
-            // `volumeAvailableCapacityForImportantUsage` (see `refreshPurgeable`) adds
-            // back what the OS would evict on demand. Read against Finder's Get Info for
-            // Macintosh HD at one instant: Capacity 494.38 GB, "Available: 181.03 GB
-            // (38.99 GB purgeable)" — `totalBytes`, `availableBytes` and `purgeableBytes`
-            // reproduce all three exactly, so `availableBytes` is the figure to show a
-            // user and `freeBytes` the one to trust for "will this write succeed now".
-            //
-            // That makes `usedBytes` (totalBytes - freeBytes, defined in Snapshots.swift)
-            // mean container space not immediately allocatable. No single definition can
-            // satisfy both Apple UIs: Finder reports used 338.58 GB — the volume group's
-            // own usage, system 12.57 + data 326.01 — which does not even sum with its own
-            // available figure, while System Settings > Storage reports "313.21 GB of
-            // 494.38 GB used", i.e. totalBytes - availableBytes. A summary that pairs
-            // "used" with `availableBytes` has to derive used from `availableBytes` to
-            // agree with System Settings; `usedBytes` is deliberately the stricter view.
+            // Querying reclaimable space can wake CacheDelete and dozens of app
+            // extensions. Only the expanded storage inspector requests that estimate.
             let free = UInt64(max(0, available))
-            let slack = purgeable[url.path] ?? 0
-
             let removable = values.volumeIsRemovable ?? false
             let ejectable = values.volumeIsEjectable ?? false
             found.append(VolumeInfo(id: values.volumeUUIDString ?? url.path,
@@ -216,8 +184,7 @@ extension DiskCollector {
                                     path: url.path,
                                     totalBytes: UInt64(total),
                                     freeBytes: free,
-                                    availableBytes: free + slack,
-                                    purgeableBytes: slack,
+                                    availableBytes: free,
                                     isInternal: values.volumeIsInternal ?? !(removable || ejectable),
                                     isRemovable: removable,
                                     isRoot: values.volumeIsRootFileSystem ?? false,
@@ -226,53 +193,6 @@ extension DiskCollector {
                                     bsdName: device.bsdName))
         }
         volumes = found
-    }
-
-    /// Updates the purgeable figure for a single volume, round-robin.
-    ///
-    /// `volumeAvailableCapacityForImportantUsage` measures 13–38 ms per volume on an
-    /// M3 Pro — two orders of magnitude more than every other key here — because APFS
-    /// has to walk its purgeable accounting to answer. Two things follow: it cannot
-    /// run on the sampling cadence, and it cannot run for every mount at once or the
-    /// cost would scale with the number of attached drives. So one volume is refreshed
-    /// per minute and the result is cached as *purgeable bytes* rather than as an
-    /// available total — purgeable space is the slow-moving half of that sum (caches
-    /// and snapshots), while free space moves every second, so `free + purgeable`
-    /// tracks reality between refreshes and is exact at each one.
-    ///
-    /// A volume with no figure yet is measured on the next scan, startup disk first,
-    /// so a restart never leaves the menu bar on plain free space.
-    private func refreshPurgeable(_ urls: [URL]) {
-        guard !urls.isEmpty else {
-            purgeable.removeAll()
-            return
-        }
-        // Unmounted volumes must not keep a stale figure alive for a path that gets
-        // reused by the next thing mounted there.
-        purgeable = purgeable.filter { entry in urls.contains { $0.path == entry.key } }
-
-        let url: URL
-        let unmeasured = urls.filter { purgeable[$0.path] == nil }
-        if let fresh = unmeasured.first(where: { $0.path == "/" }) ?? unmeasured.first {
-            url = fresh
-        } else {
-            let due = lastPurgeableScan.map { Monotonic.seconds(since: $0) >= purgeableScanInterval } ?? true
-            guard due else { return }
-            lastPurgeableScan = Monotonic.now
-            url = urls[purgeableCursor % urls.count]
-            purgeableCursor = (purgeableCursor + 1) % urls.count
-        }
-        // Both figures come from one call so the subtraction cannot straddle a change
-        // in free space. 0 is what volumes that do not implement the key report
-        // (non-APFS, network mounts, disk images): nothing purgeable to add back.
-        if let values = try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey,
-                                                          .volumeAvailableCapacityKey]),
-           let important = values.volumeAvailableCapacityForImportantUsage,
-           let available = values.volumeAvailableCapacity.map(Int64.init) {
-            purgeable[url.path] = important > available ? UInt64(important - available) : 0
-        } else {
-            purgeable[url.path] = 0
-        }
     }
 
     private func isDiskImage(_ bsdName: String) -> Bool {
